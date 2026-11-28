@@ -8,6 +8,7 @@ import { findCustomer, getProgram, cardView, recordVisit, redeemReward, redeemPo
 import { normPhone } from '../lib/util.js';
 import { bestCampaign } from '../lib/loyalty.js';
 import { q } from '../db.js';
+import { listRewards, activeCoupons, redeemCatalog, redeemCoupon } from '../lib/extras.js';
 
 const r = Router();
 r.use(requireStaffOrUser);
@@ -22,7 +23,9 @@ r.get('/lookup', ah(async (req, res) => {
   const live = bestCampaign(campaigns, c);
   res.json({ card: cardView(c, program), program: { pointsPerOmr: program.points_per_omr, redeemPoints: program.redeem_points, redeemValue: Number(program.redeem_value), cashbackPct: Number(program.cashback_pct) },
     liveCampaign: live ? { name: live.name, kind: live.kind, multiplier: live.multiplier, bonusStamps: live.bonus_stamps } : null,
-    history: (await recentTransactions(req.merchantId, c.id, 6)) });
+    history: (await recentTransactions(req.merchantId, c.id, 6)),
+    rewardsMenu: await listRewards(req.merchantId, true), coupons: await activeCoupons(c.id),
+    notes: c.notes || null, tags: c.tags || [] });
 }));
 
 r.post('/visit', ah(async (req, res) => {
@@ -53,6 +56,16 @@ r.post('/customers', ah(async (req, res) => {
   if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [req.merchantId, phone])) throw new HttpError(409, 'exists', 'هذا الرقم مسجّل بالفعل. ابحث عنه بالرقم.');
   const c = await createCustomer(req.merchantId, { name: b.name, phone, source: 'counter' });
   res.status(201).json({ card: cardView(c, await getProgram(req.merchantId)) });
+}));
+
+r.post('/redeem-catalog', ah(async (req, res) => {
+  const b = parse(z.object({ customerId: z.string(), rewardId: z.string(), branchId: z.string().optional().nullable() }), req.body);
+  res.json(await redeemCatalog(req.merchantId, { customerId: b.customerId, rewardId: b.rewardId, ...who(req) }));
+}));
+
+r.post('/redeem-coupon', ah(async (req, res) => {
+  const b = parse(z.object({ customerId: z.string(), couponId: z.string(), billOmr: zMoney.default(0), branchId: z.string().optional().nullable() }), req.body);
+  res.json(await redeemCoupon(req.merchantId, { customerId: b.customerId, couponId: b.couponId, billOmr: b.billOmr, ...who(req) }));
 }));
 
 r.get('/branches', ah(async (req, res) => {

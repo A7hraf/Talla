@@ -101,10 +101,29 @@ const GOOD = ['القهوة ممتازة والخدمة سريعة', 'أفضل �
 const MID = ['الانتظار كان طويل شوي', 'جيد بس الأسعار ارتفعت'];
 const BAD = ['الطلب وصل بارد وتأخر كثير', 'ما سجّلوا لي الختم، اضطريت أطلب مرتين'];
 
+/** A showcase card design and shop info for the demo shop (only if it has none yet). */
+async function seedDesign() {
+  const m = await one("SELECT m.id, m.info, p.design FROM merchants m JOIN programs p ON p.merchant_id = m.id WHERE m.slug = 'alwaha'");
+  if (!m || (m.design && Object.keys(m.design).length)) return;
+  const design = {
+    base: { layout: 'story', theme: 'cups', bg: '#0A4F4E', fg: '#FFFFFF', label: '#9FD6CF', stampBg: '#0E7C7B', stampBg2: '#0A4F4E', slot: '#FFFFFF', pattern: 'dots', stampIcon: 'cup' },
+    tiers: {
+      premium: { custom: true, layout: 'stamps', stampIcon: 'cup', pattern: 'waves', bg: '#3E4A56', fg: '#FFFFFF', label: '#C9D3DD', stampBg: '#6B7987', stampBg2: '#3E4A56', slot: '#FFFFFF' },
+      vip: { custom: true, layout: 'stamps', stampIcon: 'star', pattern: 'sparkle', bg: '#17130C', fg: '#F7E7C1', label: '#C9A55A', stampBg: '#2A2216', stampBg2: '#0E0B07', slot: '#E8C77A' }
+    },
+    front: ['tier', 'points'], showName: true, logoText: ''
+  };
+  await q('UPDATE programs SET design = $1 WHERE merchant_id = $2', [JSON.stringify(design), m.id]);
+  if (!m.info || !Object.keys(m.info).length) {
+    await q('UPDATE merchants SET info = $1 WHERE id = $2', [JSON.stringify({ about: 'قهوة مختصة وكرك على الأصول، محمّصة في مسقط.', hours: 'السبت–الخميس 7ص–11م\nالجمعة 4م–12ص', phone: '+968 9123 4567', instagram: '@alwaha.cafe', terms: 'المكافأة لا تُستبدل نقداً، وصالحة في جميع الفروع.' }), m.id]);
+  }
+}
+
 /** Ratings, referrals and birthdays for the demo shop; added once, also to an existing demo database. */
 async function seedGrowth() {
   const m = await one("SELECT id FROM merchants WHERE slug = 'alwaha'");
   if (!m) return;
+  await seedDesign();
   const has = await one('SELECT count(*)::int AS n FROM feedback WHERE merchant_id = $1', [m.id]);
   if (has.n > 0) return;
   const visits = await q(`SELECT DISTINCT ON (customer_id) id, customer_id, branch_id, staff_id, created_at FROM transactions

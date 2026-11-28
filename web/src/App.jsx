@@ -8,6 +8,7 @@ import ConsoleLayout from './pages/console/Layout.jsx';
 import Home from './pages/console/Home.jsx';
 import Customers from './pages/console/Customers.jsx';
 import Reviews from './pages/console/Reviews.jsx';
+import Rewards from './pages/console/Rewards.jsx';
 import Offers from './pages/console/Offers.jsx';
 import CardStudio from './pages/console/CardStudio.jsx';
 import Team from './pages/console/Team.jsx';
@@ -37,6 +38,7 @@ export default function App() {
           <Route index element={<Home />} />
           <Route path="customers" element={<Customers />} />
           <Route path="reviews" element={<Reviews />} />
+          <Route path="rewards" element={<Rewards />} />
           <Route path="offers" element={<Offers />} />
           <Route path="card" element={<CardStudio />} />
           <Route path="team" element={<Team />} />

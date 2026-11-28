@@ -3,9 +3,14 @@ import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useConsole } from './Layout.jsx';
 import { Drawer, ErrorBox, Field, Icon, Modal, Spinner, StampDots, useLoad, useToast } from '../../ui.jsx';
-import WalletPass from '../../components/WalletPass.jsx';
+import WalletPass, { consoleCard } from '../../components/WalletPass.jsx';
+import { CouponModal } from './Rewards.jsx';
+import { Stars } from './Reviews.jsx';
 import { ago, date, dateTime, n, omr, TIER_CHIP, TX_LABEL, daysSince } from '../../fmt.js';
 
+const SMART = [['churn', 'على وشك الانقطاع', 'sparkle'], ['loyal', 'الأوفياء', 'star'], ['big', 'الأعلى صرفاً', 'gift'], ['birthday', 'عيد ميلاد قريب', 'cake'], ['inactive_new', 'انضموا ولم يزوروا', 'users'], ['rewards', 'لديهم مكافأة', 'gift']];
+const RISK = { high: ['chip chip-coral', 'خطر انقطاع'], medium: ['chip chip-sun', 'متأخر'], low: ['chip chip-good', 'منتظم'], new: ['chip', 'جديد'] };
+export const riskChip = (s) => { const [c, l] = RISK[(s && s.risk) || 'new']; return <span className={c}>{l}</span>; };
 const SEGS = [['all', 'الكل', 'members', ''], ['premium', 'بريميوم وVIP', 'gift', 'tile-butter'], ['at_risk', 'معرّضون للانقطاع', 'megaphone', 'tile-blush'], ['new', 'جدد هذا الشهر', 'cards', 'tile-mint']];
 
 export default function Customers() {
@@ -17,6 +22,7 @@ export default function Customers() {
   const page = Number(sp.get('page') || 1);
   const [openId, setOpenId] = useState(() => sp.get('open'));
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   useEffect(() => { const t = setTimeout(() => setDebounced(term), 250); return () => clearTimeout(t); }, [term]);
   const list = useLoad(() => api.get(`/api/console/customers?segment=${seg}&sort=${sort}&page=${page}&q=${encodeURIComponent(debounced)}`), [seg, sort, page, debounced]);
   const set = (k, v) => { const p = new URLSearchParams(sp); p.set(k, v); if (k !== 'page') p.delete('page'); setSp(p); };
@@ -27,6 +33,7 @@ export default function Customers() {
       <div className="page-head">
         <div><h1>العملاء</h1><p className="muted num">{counts ? n(counts.all) + ' عضو في البرنامج' : ' '}</p></div>
         <div className="row">
+          <button className="btn btn-ghost btn-sm" onClick={() => setImporting(true)}><Icon name="plus" size={18} />استيراد</button>
           <a className="btn btn-ghost btn-sm" href="/api/console/customers.csv"><Icon name="download" size={18} />تصدير</a>
           <button className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />عميل جديد</button>
         </div>
@@ -40,6 +47,11 @@ export default function Customers() {
             <img className="tile-3d" src={'/img/' + img + '.png'} alt="" style={{ left: 12, bottom: 10, width: 84 }} />
           </button>
         ))}
+      </div>
+      <div className="smart-row" role="group" aria-label="شرائح ذكية">
+        <span className="chip chip-sun"><Icon name="sparkle" size={14} />شرائح ذكية</span>
+        {SMART.map(([id, l, ic]) => <button key={id} className="chip-btn" aria-pressed={seg === id} onClick={() => set('segment', seg === id ? 'all' : id)}><Icon name={ic} size={14} />{l} <b className="num">{counts ? n(counts[id]) : ''}</b></button>)}
+        {list.data && list.data.tags.map((t) => <button key={t.tag} className="chip-btn tag" aria-pressed={seg === 'tag:' + t.tag} onClick={() => set('segment', seg === 'tag:' + t.tag ? 'all' : 'tag:' + t.tag)}>#{t.tag} <b className="num">{t.n}</b></button>)}
       </div>
       <section className="tile" style={{ padding: 0 }}>
         <div className="row" style={{ padding: '16px 20px', justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -58,7 +70,7 @@ export default function Customers() {
         ) : (
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>العميل</th><th>الفئة</th><th>البطاقة</th><th>النقاط</th><th>الزيارات</th><th>آخر زيارة</th></tr></thead>
+              <thead><tr><th>العميل</th><th>الفئة</th><th>البطاقة</th><th>النقاط</th><th>الزيارات</th><th>آخر زيارة</th><th>التوقّع</th></tr></thead>
               <tbody>
                 {list.data.customers.map((c) => (
                   <tr key={c.id} className="click" onClick={() => setOpenId(c.id)}>
@@ -70,7 +82,8 @@ export default function Customers() {
                     <td><div className="row" style={{ gap: 8 }}><StampDots filled={c.stamps} total={c.stampsRequired} />{c.rewards > 0 && <span className="chip chip-good">{c.rewards} مكافأة</span>}</div></td>
                     <td className="num"><b>{n(c.points)}</b></td>
                     <td className="num">{n(c.visits)}</td>
-                    <td className="num">{(daysSince(c.lastVisitAt) ?? 0) >= 30 ? <span className="chip chip-coral">{ago(c.lastVisitAt)}</span> : ago(c.lastVisitAt)}</td>
+                    <td className="num">{ago(c.lastVisitAt)}</td>
+                    <td>{riskChip(c.smart)}{c.smart && c.smart.nextVisit && c.smart.risk !== 'high' && <div className="hint num">يُتوقّع {date(c.smart.nextVisit)}</div>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -85,6 +98,7 @@ export default function Customers() {
         )}
       </section>
       {openId && <CustomerDrawer id={openId} onClose={() => setOpenId(null)} onChanged={list.reload} />}
+      {importing && <ImportModal onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); }} />}
       {adding && <AddCustomer onClose={() => setAdding(false)} onDone={(c) => { setAdding(false); list.reload(); setOpenId(c.id); }} />}
     </>
   );
@@ -112,7 +126,7 @@ function CustomerDrawer({ id, onClose, onChanged }) {
       {!c ? <Spinner /> : (
         <div style={{ flex: 1, overflow: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="center" style={{ background: 'var(--teal-xl)', borderRadius: 22, padding: 16 }}>
-            <WalletPass merchant={{ name: merchant.name, logoLetter: merchant.logo_letter, logoColor: merchant.logo_color }} theme={program.theme} color={program.color} card={c} width={300} qrSrc={'/api/public/card/' + c.cardToken + '/qr.svg'} />
+            <WalletPass {...consoleCard(merchant, program, c.tier)} style={c.style} card={c} width={300} qrSrc={'/api/public/card/' + c.cardToken + '/qr.svg'} />
           </div>
           <div className="grid-3">
             <MiniStat l="قيمة النقاط" v={omr(c.pointsValueOmr)} />
@@ -138,6 +152,15 @@ function CustomerDrawer({ id, onClose, onChanged }) {
               <button className="btn btn-soft" onClick={() => setMode('wa')}><Icon name="wa" size={18} />واتساب</button>
             </div>
           )}
+          <SmartBox c={c} />
+          {(d.data.coupons.length > 0) && <div><h3 style={{ marginBottom: 6 }}>كوبونات فعّالة</h3>{d.data.coupons.map((k) => <div key={k.id} className="coupon-mini"><Icon name="gift" size={16} /><b>{k.title}</b>{k.expires_at && <span className="hint num">حتى {date(k.expires_at)}</span>}</div>)}</div>}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button className="btn btn-ghost btn-sm" onClick={() => setMode('edit')}><Icon name="edit" size={16} />تعديل البيانات</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setMode('coupon')}><Icon name="gift" size={16} />أعطه كوبون</button>
+          </div>
+          {mode === 'edit' && <EditCustomer c={c} onClose={() => setMode(null)} onSaved={() => { setMode(null); d.reload(); onChanged(); }} onDeleted={() => { onChanged(); onClose(); }} />}
+          {mode === 'coupon' && <CouponModal customer={c} onClose={() => setMode(null)} onDone={() => { setMode(null); d.reload(); }} />}
+          {d.data.feedback.length > 0 && <div><h3 style={{ marginBottom: 6 }}>تقييماته</h3>{d.data.feedback.map((f, i) => <div key={i} className="row" style={{ justifyContent: 'space-between', padding: '6px 0', borderTop: '1px solid #EDF2F1' }}><span><Stars value={f.rating} size={13} /> {f.comment && <span className="muted">«{f.comment}»</span>}</span><span className="hint num">{ago(f.created_at)}</span></div>)}</div>}
           {mode === 'adjust' && <AdjustModal c={c} onClose={() => setMode(null)} onSave={(b) => act(() => api.post('/api/console/customers/' + c.id + '/adjust', b), 'حُفظ التعديل')} />}
           {mode === 'wa' && <WaModal c={c} merchant={merchant} onClose={() => setMode(null)} />}
           <div>
@@ -155,6 +178,97 @@ function CustomerDrawer({ id, onClose, onChanged }) {
         </div>
       )}
     </Drawer>
+  );
+}
+
+function SmartBox({ c }) {
+  const s = c.smart || {};
+  return (
+    <div className="smart-box">
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="row" style={{ gap: 6 }}><Icon name="sparkle" size={16} /><b>قراءة طلّة</b></span>{riskChip(s)}</div>
+      <p className="num" style={{ margin: '6px 0 0' }}>
+        {s.risk === 'new' ? 'عميل جديد، لا يوجد نمط زيارات بعد.' : <>يزور كل <b>{s.avgGapDays}</b> يوماً تقريباً، وآخر زيارة قبل <b>{s.daysSince}</b> يوماً. {s.risk === 'high' ? 'تأخّر كثيراً عن عادته: كوبون أو رسالة الآن تعيده عادةً.' : s.risk === 'medium' ? 'متأخر قليلاً عن عادته.' : 'الزيارة القادمة متوقعة ' + date(s.nextVisit) + '.'}</>}
+      </p>
+      {(c.tags || []).length > 0 && <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>{c.tags.map((t) => <span key={t} className="chip">#{t}</span>)}</div>}
+      {c.notes && <p className="hint" style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>📝 {c.notes}</p>}
+    </div>
+  );
+}
+
+function EditCustomer({ c, onClose, onSaved, onDeleted }) {
+  const toast = useToast();
+  const [f, setF] = useState({ name: c.name, phone: c.phone, birthday: c.birthday ? String(c.birthday).slice(0, 10) : '', tags: (c.tags || []).join('، '), notes: c.notes || '', whatsappOptIn: c.whatsappOptIn !== false });
+  const save = async (e) => {
+    e.preventDefault();
+    try { await api.put('/api/console/customers/' + c.id, { ...f, tags: f.tags.split(/[,،]/).map((t) => t.trim()).filter(Boolean) }); toast('حُفظت البيانات'); onSaved(); } catch (x) { toast(x.message, 'err'); }
+  };
+  const del = async () => {
+    if (!window.confirm('حذف ' + c.name + ' وبطاقته وسجله نهائياً؟ لا يمكن التراجع.')) return;
+    try { await api.del('/api/console/customers/' + c.id); toast('حُذف العميل'); onDeleted(); } catch (x) { toast(x.message, 'err'); }
+  };
+  return (
+    <Modal title={'تعديل ' + c.name} onClose={onClose}>
+      <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="grid-2">
+          <Field label="الاسم" id="en"><input id="en" className="input" required minLength={2} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label="الهاتف" id="ep"><input id="ep" className="input ltr num" required value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+        </div>
+        <Field label="تاريخ الميلاد" id="eb"><input id="eb" className="input ltr" type="date" value={f.birthday} onChange={(e) => setF({ ...f, birthday: e.target.value })} /></Field>
+        <Field label="وسوم" id="et" hint="افصل بفاصلة. مثال: موظف شركة، يحب الكرك"><input id="et" className="input" value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} /></Field>
+        <Field label="ملاحظات" id="eno" hint="يراها الكاشير عند مسح البطاقة"><textarea id="eno" className="input" rows={3} maxLength={1000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} style={{ height: 'auto', padding: 12 }} /></Field>
+        <label className="row" style={{ gap: 10 }}><input type="checkbox" checked={f.whatsappOptIn} onChange={(e) => setF({ ...f, whatsappOptIn: e.target.checked })} style={{ width: 20, height: 20, accentColor: '#0E7C7B' }} /><span>يوافق على رسائل واتساب</span></label>
+        <div className="row"><button className="btn btn-primary">احفظ</button><button type="button" className="btn btn-ghost" onClick={onClose}>إلغاء</button><button type="button" className="btn btn-ghost" style={{ marginInlineStart: 'auto', color: 'var(--bad)' }} onClick={del}>حذف العميل</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Minimal CSV parser (quotes, commas, semicolons, Arabic headers). */
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  const sep = (text.split('\n')[0].match(/;/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some((x) => x.trim())) rows.push(row); row = []; }
+    else cell += ch;
+  }
+  row.push(cell); if (row.some((x) => x.trim())) rows.push(row);
+  return rows;
+}
+const HEAD = { name: ['name', 'الاسم', 'اسم'], phone: ['phone', 'mobile', 'الهاتف', 'الجوال', 'رقم'], birthday: ['birthday', 'birth', 'الميلاد', 'تاريخ الميلاد'], points: ['points', 'النقاط'], stamps: ['stamps', 'الأختام'], tags: ['tags', 'وسوم', 'الوسوم'] };
+
+function ImportModal({ onClose, onDone }) {
+  const toast = useToast();
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const read = async (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const text = (await f.text()).replace(/^\uFEFF/, '');
+    const all = parseCsv(text); if (all.length < 2) { toast('الملف فارغ', 'err'); return; }
+    const head = all[0].map((h) => h.trim().toLowerCase());
+    const col = (k) => head.findIndex((h) => HEAD[k].some((x) => h.includes(x)));
+    const idx = Object.fromEntries(Object.keys(HEAD).map((k) => [k, col(k)]));
+    if (idx.name < 0 || idx.phone < 0) { toast('نحتاج عمودي الاسم والهاتف في أول سطر', 'err'); return; }
+    setRows(all.slice(1).map((r) => ({ name: (r[idx.name] || '').trim(), phone: (r[idx.phone] || '').trim(), birthday: idx.birthday >= 0 ? (r[idx.birthday] || '').trim() : null, points: idx.points >= 0 ? Number(r[idx.points]) || 0 : undefined, stamps: idx.stamps >= 0 ? Number(r[idx.stamps]) || 0 : undefined, tags: idx.tags >= 0 ? r[idx.tags] : null })).filter((r) => r.name && r.phone).slice(0, 2000));
+  };
+  const go = async () => { setBusy(true); try { setResult(await api.post('/api/console/customers/import', { rows })); } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); } };
+  return (
+    <Modal title="استيراد العملاء" onClose={result ? onDone : onClose}>
+      {result ? <>
+        <p>أُضيف <b className="num">{result.added}</b> عميلاً، وتُرك <b className="num">{result.skipped}</b> (مسجّلون من قبل أو رقم غير صحيح).</p>
+        {result.errors.length > 0 && <ul className="hint">{result.errors.map((e, i) => <li key={i} className="num">سطر {e.row}: {e.error}</li>)}</ul>}
+        <button className="btn btn-primary" onClick={onDone}>تم</button>
+      </> : <>
+        <p className="muted">ملف CSV من Excel أو نظامك القديم. أول سطر للعناوين: <b>الاسم</b> و<b>الهاتف</b> (إلزامي)، و<b>الميلاد</b> (YYYY-MM-DD) و<b>النقاط</b> و<b>الأختام</b> و<b>الوسوم</b> (اختياري).</p>
+        <input type="file" accept=".csv,text/csv" onChange={read} aria-label="ملف CSV" />
+        {rows && <p className="num">جاهز: {rows.length} عميل. أول اسم: {rows[0] && rows[0].name}</p>}
+        <div className="row"><button className="btn btn-primary" disabled={!rows || !rows.length || busy} onClick={go}>{busy ? 'جارٍ الاستيراد…' : 'استورد'}</button><button className="btn btn-ghost" onClick={onClose}>إلغاء</button></div>
+      </>}
+    </Modal>
   );
 }
 

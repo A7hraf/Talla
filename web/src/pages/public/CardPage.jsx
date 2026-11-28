@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { ErrorBox, Icon, Logo, Spinner, StampDots, useLoad, useToast } from '../../ui.jsx';
-import WalletPass from '../../components/WalletPass.jsx';
+import WalletPass, { FlipHint } from '../../components/WalletPass.jsx';
 import { n, omr, TX_LABEL, date } from '../../fmt.js';
 
 export default function CardPage() {
   const { token } = useParams();
   const toast = useToast();
   const d = useLoad(() => api.get('/api/public/card/' + token), [token]);
+  const [side, setSide] = useState('front');
   if (d.error) return <div className="public"><div className="wrap"><ErrorBox text={d.error} /></div></div>;
   if (!d.data) return <Spinner />;
-  const { merchant, card, theme, color, history, wallet, feedbackAsk, referral, birthdayStamps } = d.data;
+  const { merchant, card, history, wallet, feedbackAsk, referral, birthdayStamps, design, branches, rewardsMenu = [], coupons = [], pointsExpireInDays, challenge } = d.data;
   const toWallet = (kind) => {
     if (!wallet[kind]) { toast('إضافة البطاقة إلى ' + (kind === 'apple' ? 'Apple Wallet' : 'Google Wallet') + ' ستتوفر قريباً. احفظ هذه الصفحة في الشاشة الرئيسية الآن.'); return; }
     window.location.href = '/api/public/wallet/' + kind + '/' + token;
@@ -21,7 +22,7 @@ export default function CardPage() {
     <div className="public">
       {card.rewards > 0 && <Confetti />}
       <div className="wrap">
-        <div className="center"><WalletPass merchant={merchant} theme={theme} color={color} card={card} width={380} qrSrc={'/api/public/card/' + token + '/qr.svg'} /></div>
+        <div className="center" style={{ flexDirection: 'column', gap: 8 }}><WalletPass merchant={merchant} style={card.style} design={design} card={card} width={380} side={side} branches={branches} qrSrc={'/api/public/card/' + token + '/qr.svg'} /><FlipHint side={side} onClick={() => setSide(side === 'front' ? 'back' : 'front')} /></div>
         <div className="grid-2 keep2">
           <button className="btn btn-primary" onClick={() => toWallet('apple')}>أضف إلى Apple Wallet</button>
           <button className="btn btn-soft" onClick={() => toWallet('google')}>أضف إلى Google Wallet</button>
@@ -43,6 +44,49 @@ export default function CardPage() {
           </div>
           {card.nextTier && <Progress card={card} />}
         </section>
+
+        {coupons.length > 0 && (
+          <section className="tile" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h3>كوبوناتك</h3>
+            {coupons.map((k) => (
+              <div key={k.id} className="ticket">
+                <div><b>{k.title}</b><div className="hint num">{Number(k.min_bill) > 0 ? 'لفاتورة فوق ' + omr(k.min_bill) + ' · ' : ''}{k.expires_at ? 'حتى ' + date(k.expires_at) : 'بدون تاريخ انتهاء'}</div></div>
+                <span className="ticket-badge">{k.label}</span>
+              </div>
+            ))}
+            <p className="hint">أظهر بطاقتك للكاشير ليستخدم الكوبون.</p>
+          </section>
+        )}
+
+        {challenge && (
+          <section className="tile tile-butter" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <h3>{challenge.won ? 'أكملت التحدّي!' : 'تحدّي الزيارات'}</h3>
+            <p style={{ color: '#4A3A12' }}>{challenge.won ? 'حصلت على ' + challenge.bonus + ' ختم هدية. يتجدد التحدّي قريباً.' : 'زُر ' + challenge.visits + ' مرات خلال ' + challenge.days + ' يوماً واحصل على ' + challenge.bonus + (challenge.bonus === 1 ? ' ختم' : ' أختام') + ' هدية.'}</p>
+            <div className="row" style={{ gap: 6 }}>{Array.from({ length: challenge.visits }, (_, i) => <span key={i} className={'ch-dot' + (i < challenge.done ? ' on' : '')} />)}<span className="hint num" style={{ marginInlineStart: 6 }}>{challenge.done}/{challenge.visits}</span></div>
+          </section>
+        )}
+
+        {rewardsMenu.length > 0 && (
+          <section className="tile" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h3>استبدل نقاطك</h3>
+            <div className="menu-row">
+              {rewardsMenu.map((m) => {
+                const pct = Math.min(100, Math.round((card.points / m.points) * 100));
+                return (
+                  <div key={m.id} className={'menu-item' + (pct >= 100 ? ' ready' : '')} style={{ cursor: 'default' }}>
+                    <img src={'/stamps/' + m.icon + '.png'} alt="" /><b>{m.name}</b>
+                    <span className="hint num">{pct >= 100 ? 'متاحة الآن' : 'باقي ' + n(m.points - card.points)}</span>
+                    <span className="mini-bar"><i style={{ width: pct + '%' }} /></span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {pointsExpireInDays != null && (
+          <p className="row" role="note" style={{ gap: 8, justifyContent: 'center', color: 'var(--bad)' }}><Icon name="alert" size={16} />{pointsExpireInDays === 0 ? 'نقاطك تنتهي اليوم' : 'نقاطك تنتهي بعد ' + pointsExpireInDays + ' يوماً'} إن لم تزر. زيارة واحدة تجددها.</p>
+        )}
 
         {referral && referral.stamps > 0 && <Invite referral={referral} merchantName={merchant.name} />}
 

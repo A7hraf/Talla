@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { ErrorBox, Field, Icon, Logo, MerchantBadge, Spinner, useLoad } from '../../ui.jsx';
+import { Strip } from '../../components/WalletPass.jsx';
 
 export default function Join() {
   const { slug } = useParams();
@@ -14,7 +15,7 @@ export default function Join() {
   const [busy, setBusy] = useState(false);
   if (d.error) return <div className="public"><div className="wrap"><ErrorBox text={d.error} /></div></div>;
   if (!d.data) return <Spinner />;
-  const { merchant, program } = d.data;
+  const { merchant, program, style } = d.data;
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try { const r = await api.post('/api/public/join/' + slug, { ...f, birthday: f.birthday || null, ref: ref || null }); nav('/c/' + r.cardToken, { replace: true }); } catch (x) { setErr(x.message); } finally { setBusy(false); }
@@ -23,10 +24,10 @@ export default function Join() {
     <div className="public">
       <div className="wrap">
         <div className="tile tile-mint" style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 0 }}>
-          <div className="row"><MerchantBadge letter={merchant.logoLetter} color={merchant.logoColor} size={48} radius="14px" /><div><h2>{merchant.name}</h2><p className="muted">بطاقة الولاء</p></div></div>
+          <div className="row">{merchant.logoUrl ? <img src={merchant.logoUrl} alt="" style={{ height: 48, maxWidth: 140, objectFit: 'contain' }} /> : <MerchantBadge letter={merchant.logoLetter} color={merchant.logoColor} size={48} radius="14px" />}<div><h2>{merchant.name}</h2><p className="muted">بطاقة الولاء</p></div></div>
           <h1 style={{ fontSize: 34 }}>انضم واحصل على {program.rewardText}</h1>
           <p style={{ color: 'var(--ink-2)' }}>كل زيارة تقرّبك. بعد {program.stampsRequired} زيارات تحصل على {program.rewardText}، ونقاط على كل فاتورة{program.welcomeStamps ? '، وأول ختم هدية الآن' : ''}.</p>
-          <img src={program.strip.replace(/\/\d+\.jpg$/, '/10.jpg')} alt="" style={{ width: 'calc(100% + 52px)', margin: '6px -26px 0', display: 'block', aspectRatio: '1125/369', objectFit: 'cover' }} />
+          <div style={{ width: 'calc(100% + 52px)', margin: '6px -26px 0' }}><Strip style={style} card={{ stamps: program.stampsRequired, stampsRequired: program.stampsRequired, rewards: 1, stripIndex: 10 }} radius={0} /></div>
         </div>
         {ref && program.referralStamps > 0 && (
           <div className="tile tile-blush row" style={{ gap: 12, padding: '16px 18px' }} role="note"><Icon name="gift" /><span>صديقك دعاك! تحصل على <b>{program.referralStamps + (program.welcomeStamps || 0)} {program.referralStamps + (program.welcomeStamps || 0) === 1 ? 'ختم' : 'أختام'}</b> هدية عند الانضمام.</span></div>

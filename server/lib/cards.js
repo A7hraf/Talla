@@ -1,5 +1,6 @@
 import { one, q, tx, id, token, shortCode } from '../db.js';
 import { HttpError } from './util.js';
+import { normalizeDesign, styleFor, storyFolder } from '../../shared/design.js';
 import {
   sortedTiers, tierFor, nextTier, stampsRequired, pointsValue, stripIndex,
   computeVisit, computePointsRedeem, computeCashbackRedeem, bestCampaign, DEFAULT_TIERS, addStamps, birthdayDue
@@ -12,12 +13,13 @@ export async function getProgram(merchantId, c = { one }) {
   const p = await c.one('SELECT * FROM programs WHERE merchant_id = $1', [merchantId]);
   if (!p) throw new HttpError(404, 'no_program');
   if (!Array.isArray(p.tiers) || !p.tiers.length) p.tiers = DEFAULT_TIERS;
+  p.designN = normalizeDesign(p.design, { theme: p.theme, color: p.color });
   return p;
 }
 
-export function stripUrl(program, idx) {
-  const folder = program.theme === 'house' ? 'house-' + (COLORS.includes(program.color) ? program.color : 'teal') : program.theme;
-  return '/strips/' + folder + '/' + idx + '.jpg';
+export function stripUrl(program, idx, tierKey = 'regular') {
+  const style = styleFor(program.designN || normalizeDesign(program.design, { theme: program.theme, color: program.color }), tierKey);
+  return style.layout === 'story' ? '/strips/' + storyFolder(style) + '/' + idx + '.jpg' : null;
 }
 
 /** Everything a screen needs about a member's card, computed from the program rules. */
@@ -35,8 +37,9 @@ export function cardView(c, program) {
     referralCode: c.referral_code,
     lastVisitAt: c.last_visit_at, joinedAt: c.joined_at, birthday: c.birthday, whatsappOptIn: c.whatsapp_opt_in,
     nextTier: nt ? { key: nt.tier.key, name: nt.tier.name, remaining: nt.remaining, minPoints: nt.tier.minPoints } : null,
-    strip: stripUrl(program, stripIndex(c.stamps, required, c.rewards)),
-    stripIndex: stripIndex(c.stamps, required, c.rewards)
+    strip: stripUrl(program, stripIndex(c.stamps, required, c.rewards), tier.key),
+    stripIndex: stripIndex(c.stamps, required, c.rewards),
+    style: styleFor(program.designN || normalizeDesign(program.design, { theme: program.theme, color: program.color }), tier.key)
   };
 }
 
@@ -65,6 +68,21 @@ export async function createCustomer(merchantId, { name, phone, birthday = null,
   return c ? run(c) : tx(run);
 }
 
+/** Anti-fraud: minimum minutes between stamps for one member, and a daily maximum. */
+async function checkLimits(c, program, cust, now) {
+  if (program.stamp_cooldown_min > 0 && cust.last_visit_at) {
+    const mins = (now - new Date(cust.last_visit_at)) / 60000;
+    if (mins >= 0 && mins < program.stamp_cooldown_min) {
+      throw new HttpError(429, 'cooldown', 'سُجّلت زيارة لهذا العميل قبل ' + Math.max(1, Math.round(mins)) + ' دقيقة. الختم التالي بعد ' + Math.ceil(program.stamp_cooldown_min - mins) + ' دقيقة.');
+    }
+  }
+  if (program.daily_stamp_limit > 0) {
+    const r = await c.one(`SELECT count(*)::int AS n FROM transactions WHERE customer_id = $1 AND type IN ('visit','purchase')
+      AND (created_at AT TIME ZONE 'Asia/Muscat')::date = ($2::timestamptz AT TIME ZONE 'Asia/Muscat')::date`, [cust.id, now]);
+    if (r.n >= program.daily_stamp_limit) throw new HttpError(429, 'daily_limit', 'وصل هذا العميل للحد اليومي (' + program.daily_stamp_limit + ' أختام). يمكنه الحصول على ختم غداً.');
+  }
+}
+
 async function lockCustomer(c, merchantId, customerId) {
   const cust = await c.one('SELECT * FROM customers WHERE id = $1 AND merchant_id = $2 FOR UPDATE', [customerId, merchantId]);
   if (!cust) throw new HttpError(404, 'customer_not_found');
@@ -83,6 +101,7 @@ export async function recordVisit(merchantId, { customerId, amountOmr = 0, branc
   return tx(async (c) => {
     const program = await getProgram(merchantId, c);
     const cust = await lockCustomer(c, merchantId, customerId);
+    await checkLimits(c, program, cust, now);
     const campaigns = await c.q(`SELECT * FROM campaigns WHERE merchant_id = $1 AND status = 'active'`, [merchantId]);
     const camp = bestCampaign(campaigns, cust, now);
     const r = computeVisit({ program, customer: cust, amountOmr, campaign: camp });
@@ -99,7 +118,7 @@ export async function recordVisit(merchantId, { customerId, amountOmr = 0, branc
       [id(), merchantId, cust.id, branchId, staffId, r.campaignId, amountOmr > 0 ? 'purchase' : 'visit', amountOmr > 0 ? amountOmr : null,
         r.pointsDelta, r.stampsDelta, r.rewardsDelta, r.cashbackDelta, note, flagged, now]
     );
-    const extras = { birthdayStamps: 0, referrerName: null };
+    const extras = { birthdayStamps: 0, referrerName: null, challengeStamps: 0 };
     let finalRow = updated;
     // Birthday gift: once a year, on a visit within a week of the birthday.
     if (program.birthday_stamps > 0 && birthdayDue(cust.birthday, cust.birthday_year, now)) {
@@ -121,6 +140,19 @@ export async function recordVisit(merchantId, { customerId, amountOmr = 0, branc
         extras.referrerName = ref.name;
       }
       finalRow = await c.one('UPDATE customers SET referral_paid = true WHERE id = $1 RETURNING *', [cust.id]);
+    }
+    // Visit challenge: N visits within D days earns a one-off bonus (once per window).
+    const ch = program.challenge || {};
+    if (ch.active && ch.visits >= 2 && ch.days >= 1 && ch.bonus > 0 && !flagged) {
+      const cnt = await c.one(`SELECT count(*)::int AS n FROM transactions WHERE customer_id = $1 AND type IN ('visit','purchase') AND NOT flagged AND created_at > $2::timestamptz - make_interval(days => $3::int)`, [cust.id, now, ch.days]);
+      const got = await c.one(`SELECT 1 FROM transactions WHERE customer_id = $1 AND type = 'challenge_bonus' AND created_at > $2::timestamptz - make_interval(days => $3::int)`, [cust.id, now, ch.days]);
+      if (cnt.n >= ch.visits && !got) {
+        const b = addStamps(program, r.tierAfter, finalRow.stamps, ch.bonus);
+        finalRow = await c.one('UPDATE customers SET stamps=$1, rewards=rewards+$2 WHERE id=$3 RETURNING *', [b.stamps, b.rewards, cust.id]);
+        await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, stamps_delta, rewards_delta, note, created_at) VALUES ($1,$2,$3,$4,$5,'challenge_bonus',$6,$7,$8,$9)`,
+          [id(), merchantId, cust.id, branchId, staffId, ch.bonus, b.rewards, ch.visits + '/' + ch.days, now]);
+        extras.challengeStamps = ch.bonus;
+      }
     }
     if (r.tierChanged) {
       await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, type, note, created_at) VALUES ($1,$2,$3,$4,'tier_up',$5,$6)`,

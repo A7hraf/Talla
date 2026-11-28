@@ -4,37 +4,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import jwt from 'jsonwebtoken';
-import jpeg from 'jpeg-js';
-import { PNG } from 'pngjs';
 import { config } from '../env.js';
+import { stripPng, logoPng, iconPng } from './render.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, '..', 'assets', 'wallet');
-const PUBLIC = path.join(here, '..', '..', 'web', 'public');
-
-const PASS_BG = { 'house-teal': [10, 79, 78], 'house-coral': [74, 34, 34], 'house-blue': [22, 43, 71], cups: [10, 79, 78], car: [18, 59, 82], cake: [122, 58, 58], perfume: [75, 42, 31], burger: [122, 46, 34], juice: [31, 81, 48], garden: [122, 47, 74], gym: [29, 46, 64] };
 
 export const appleReady = () => Boolean(config.apple.passTypeId && config.apple.teamId && config.apple.certPem && config.apple.keyPem && config.apple.wwdrPem);
 export const googleReady = () => Boolean(config.google.issuerId && config.google.serviceAccountJson);
 
-function folderOf(stripPath) { return stripPath.split('/')[2]; }
 
-/** Apple only accepts PNG; our card pictures are JPEG, so convert in memory. */
-function jpgToPng(file) {
-  const raw = jpeg.decode(fs.readFileSync(file), { useTArray: true });
-  const png = new PNG({ width: raw.width, height: raw.height });
-  png.data = Buffer.from(raw.data);
-  return PNG.sync.write(png);
-}
+const rgb = (h) => 'rgb(' + [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',') + ')';
 
-export async function buildApplePass({ merchant, card, branches, baseUrl }) {
+export async function buildApplePass({ merchant, card, branches, baseUrl, design }) {
   if (!appleReady()) return null;
   const { PKPass } = await import('passkit-generator');
-  const stripPng = jpgToPng(path.join(PUBLIC, card.strip));
+  const style = card.style;
   const files = {};
   for (const f of fs.readdirSync(ASSETS)) files[f] = fs.readFileSync(path.join(ASSETS, f));
-  files['strip.png'] = stripPng; files['strip@2x.png'] = stripPng; files['strip@3x.png'] = stripPng;
-  const [r, g, b] = PASS_BG[folderOf(card.strip)] || PASS_BG['house-teal'];
+  const progress = { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards, index: card.stripIndex };
+  files['strip.png'] = await stripPng(style, progress, 375);
+  files['strip@2x.png'] = await stripPng(style, progress, 750);
+  files['strip@3x.png'] = await stripPng(style, progress, 1125);
+  if (design && design.logoAssetId) {
+    for (const [n, s] of [['logo.png', 1], ['logo@2x.png', 2], ['logo@3x.png', 3]]) { const b = await logoPng(design.logoAssetId, s); if (b) files[n] = b; }
+    for (const [n, s] of [['icon.png', 29], ['icon@2x.png', 58], ['icon@3x.png', 87]]) { const b = await iconPng(design.logoAssetId, s); if (b) files[n] = b; }
+  }
+  const info = merchant.info || {};
   files['pass.json'] = Buffer.from(JSON.stringify({
     formatVersion: 1,
     passTypeIdentifier: config.apple.passTypeId,
@@ -42,10 +38,10 @@ export async function buildApplePass({ merchant, card, branches, baseUrl }) {
     serialNumber: card.cardToken,
     organizationName: merchant.name,
     description: 'بطاقة ولاء ' + merchant.name,
-    logoText: merchant.name,
-    backgroundColor: `rgb(${r},${g},${b})`,
-    foregroundColor: 'rgb(255,255,255)',
-    labelColor: 'rgb(190,230,225)',
+    logoText: (design && design.logoText) || merchant.name,
+    backgroundColor: rgb(style.bg),
+    foregroundColor: rgb(style.fg),
+    labelColor: rgb(style.label),
     storeCard: {}
   }));
   const pass = new PKPass(files, {
@@ -59,6 +55,10 @@ export async function buildApplePass({ merchant, card, branches, baseUrl }) {
   pass.auxiliaryFields.push({ key: 'reward', label: 'المكافأة', value: card.rewards > 0 ? 'جاهزة' : 'بعد ' + (card.stampsRequired - card.stamps) });
   if (card.nextTier) pass.backFields.push({ key: 'next', label: 'الفئة التالية', value: 'باقي ' + card.nextTier.remaining + ' نقطة لـ' + card.nextTier.name });
   pass.backFields.push({ key: 'link', label: 'بطاقتك', value: baseUrl + '/c/' + card.cardToken });
+  const BACK = [['about', 'عن المحل'], ['hours', 'ساعات العمل'], ['phone', 'الهاتف'], ['whatsapp', 'واتساب'], ['website', 'الموقع'], ['instagram', 'إنستغرام'], ['terms', 'الشروط']];
+  for (const [k, l] of BACK) if (info[k]) pass.backFields.push({ key: 'i_' + k, label: l, value: String(info[k]).slice(0, 500) });
+  const addr = branches.filter((x) => x.active && x.address).map((x) => x.name + ': ' + x.address).join('\n');
+  if (addr) pass.backFields.push({ key: 'branches', label: 'الفروع', value: addr });
   pass.setBarcodes({ message: card.code, format: 'PKBarcodeFormatQR', messageEncoding: 'iso-8859-1', altText: card.code });
   const locs = branches.filter((x) => x.lat != null && x.lng != null && x.active).slice(0, 10)
     .map((x) => ({ latitude: x.lat, longitude: x.lng, relevantText: x.notify_text || ('أنت قريب من ' + merchant.name + '، طلّة؟') }));
@@ -72,13 +72,13 @@ export function googleSaveLink({ merchant, card, baseUrl }) {
   const issuer = config.google.issuerId;
   const classId = `${issuer}.talla_${merchant.slug.replace(/[^\w]/g, '_')}`;
   const objectId = `${issuer}.${card.cardToken}`;
-  const hero = baseUrl + card.strip;
+  const hero = card.strip ? baseUrl + card.strip : baseUrl + '/api/public/card/' + card.cardToken + '/strip.png';
   const payload = {
     iss: sa.client_email, aud: 'google', typ: 'savetowallet', origins: [baseUrl],
     payload: {
       loyaltyClasses: [{
         id: classId, issuerName: merchant.name, programName: 'طلّات ' + merchant.name, reviewStatus: 'UNDER_REVIEW',
-        programLogo: { sourceUri: { uri: baseUrl + '/img/icon-512.png' } }, hexBackgroundColor: '#0A4F4E'
+        programLogo: { sourceUri: { uri: design && design.logoAssetId ? baseUrl + '/api/public/asset/' + design.logoAssetId : baseUrl + '/img/icon-512.png' } }, hexBackgroundColor: card.style.bg
       }],
       loyaltyObjects: [{
         id: objectId, classId, state: 'ACTIVE', accountId: card.code, accountName: card.name,

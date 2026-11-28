@@ -1,31 +1,68 @@
-import { MerchantBadge } from '../ui.jsx';
-import { n } from '../fmt.js';
+import { useMemo } from 'react';
+import { MerchantBadge, Icon } from '../ui.jsx';
+import { n, omr } from '../fmt.js';
+import { normalizeDesign, storyFolder, stripSvg, styleFor } from '../../../shared/design.js';
 
-const BG = { 'house-teal': '#0A4F4E', 'house-coral': '#4A2222', 'house-blue': '#162B47', cups: '#0A4F4E', car: '#123B52', cake: '#7A3A3A', perfume: '#4B2A1F', burger: '#7A2E22', juice: '#1F5130', garden: '#7A2F4A', gym: '#1D2E40' };
-const LAB = { 'house-teal': '#9FD6CF', 'house-coral': '#F5B5AA', 'house-blue': '#A9C6EC', cups: '#9FD6CF', car: '#A9D3EA', cake: '#F5C3BA', perfume: '#F2C9A0', burger: '#FFC2A8', juice: '#BFE6B3', garden: '#FFC4D4', gym: '#A9C6EC' };
-export const PASS_BG = BG;
+export function stripSrc(theme, color, idx) { return '/strips/' + (theme === 'house' ? 'house-' + (color || 'teal') : theme) + '/' + idx + '.jpg'; }
 
-export function stripFolder(theme, color) { return theme === 'house' ? 'house-' + (color || 'teal') : theme; }
-export function stripSrc(theme, color, idx) { return '/strips/' + stripFolder(theme, color) + '/' + idx + '.jpg'; }
+/** Merchant + design props for a card from the console's merchant/program objects. */
+export function consoleCard(merchant, program, tierKey = 'regular') {
+  const design = program && program.design ? normalizeDesign(program.design) : normalizeDesign(null, { theme: program && program.theme, color: program && program.color });
+  return {
+    merchant: { name: merchant.name, logoLetter: merchant.logo_letter, logoColor: merchant.logo_color, logoUrl: design.logoAssetId ? '/api/public/asset/' + design.logoAssetId : null, logoText: design.logoText, info: merchant.info || {} },
+    style: styleFor(design, tierKey),
+    design
+  };
+}
 
-/** Looks like the Apple Wallet store card the customer gets; the picture strip tells the 10-step story. */
-export default function WalletPass({ merchant, theme, color, card, width = 340, qrSrc }) {
-  const folder = stripFolder(theme, color);
-  const bg = BG[folder] || BG['house-teal'], lab = LAB[folder] || LAB['house-teal'];
+const FIELD = {
+  name: (c) => ['العضو', c.name],
+  tier: (c) => ['الفئة', c.tierName || 'عادي'],
+  points: (c) => ['النقاط', n(c.points || 0)],
+  cashback: (c) => ['كاش باك', omr(c.cashback || 0)],
+  stamps: (c) => ['الأختام', (c.rewards ? c.stampsRequired : c.stamps) + '/' + c.stampsRequired],
+  reward: (c) => ['المكافأة', c.rewards > 0 ? 'جاهزة' : 'بعد ' + Math.max(0, c.stampsRequired - c.stamps)]
+};
+
+/** The card as the customer sees it in Apple Wallet: header, picture strip, fields, QR. Back side shows shop info. */
+export default function WalletPass({ merchant, style: styleProp, design, card, width = 340, qrSrc, theme, color, side = 'front', branches = [] }) {
+  const style = styleProp || normalizeDesign(null, { theme, color }).base;
+  const front = (design && design.front) || ['tier', 'points'];
+  const showName = !design || design.showName !== false;
   const idx = card.stripIndex ?? 0;
-  const strip = stripSrc(theme, color, idx);
-  const L = { fontSize: 11, color: lab };
-  return (
-    <div style={{ width, maxWidth: '100%', borderRadius: 16, overflow: 'hidden', color: '#fff', background: bg, boxShadow: '0 24px 50px -22px rgba(16,49,47,.6)' }}>
-      <div className="row" style={{ justifyContent: 'space-between', padding: '14px 16px 12px' }}>
-        <div className="row" style={{ gap: 9 }}><MerchantBadge letter={merchant.logoLetter} color={merchant.logoColor} size={30} /><b style={{ fontWeight: 600, fontSize: 16 }}>{merchant.name}</b></div>
-        <div style={{ textAlign: 'left', lineHeight: 1.15 }}><div style={L}>الطلّات</div><div className="num" style={{ fontSize: 20, fontWeight: 500 }}>{card.stamps}/{card.stampsRequired}</div></div>
+  const svg = useMemo(() => (style.layout === 'story' ? null : stripSvg(style, { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards })), [style, card.stamps, card.stampsRequired, card.rewards]);
+  const L = { fontSize: 11, color: style.label, letterSpacing: 0.2 };
+  const fields = [...(showName ? ['name'] : []), ...front.filter((f) => f !== 'name')].slice(0, 3);
+  const title = (merchant.logoText || merchant.name);
+  const shell = { width, maxWidth: '100%', borderRadius: 16, overflow: 'hidden', color: style.fg, background: style.bg, boxShadow: '0 24px 50px -22px rgba(16,49,47,.6)', transition: 'background .3s ease, color .3s ease' };
+
+  if (side === 'back') {
+    const info = merchant.info || {};
+    const rows = [['about', 'عن المحل'], ['hours', 'ساعات العمل'], ['phone', 'الهاتف'], ['whatsapp', 'واتساب'], ['website', 'الموقع'], ['instagram', 'إنستغرام'], ['terms', 'الشروط']].filter(([k]) => info[k]);
+    return (
+      <div style={{ ...shell, background: '#F7F7F5', color: '#10312F', minHeight: width * 1.25, padding: '18px 18px 22px' }}>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}><b>{title}</b><span style={{ fontSize: 12, color: '#5B6F6D' }}>خلف البطاقة</span></div>
+        {rows.length === 0 && branches.length === 0 && <p style={{ fontSize: 13, color: '#5B6F6D' }}>أضف معلومات المحل (الساعات، الهاتف، إنستغرام…) لتظهر هنا.</p>}
+        {rows.map(([k, l]) => <div key={k} style={{ padding: '9px 0', borderTop: '1px solid #E4E8E7' }}><div style={{ fontSize: 11, color: '#5B6F6D' }}>{l}</div><div style={{ fontSize: 14, whiteSpace: 'pre-wrap', direction: ['website', 'instagram', 'phone', 'whatsapp'].includes(k) ? 'ltr' : undefined, textAlign: 'right' }}>{info[k]}</div></div>)}
+        {branches.length > 0 && <div style={{ padding: '9px 0', borderTop: '1px solid #E4E8E7' }}><div style={{ fontSize: 11, color: '#5B6F6D' }}>الفروع</div>{branches.map((b, i) => <div key={i} style={{ fontSize: 14 }}>{b.name}{b.address ? ' · ' + b.address : ''}</div>)}</div>}
       </div>
-      <img src={strip} alt={card.rewards > 0 ? 'المكافأة جاهزة' : card.stamps + ' من ' + card.stampsRequired} style={{ width: '100%', aspectRatio: '1125 / 369', display: 'block', objectFit: 'cover' }} />
-      <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr', gap: 10, padding: '14px 16px 4px' }}>
-        <div><div style={L}>العضو</div><div style={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.name}</div></div>
-        <div><div style={L}>{card.tierName ? 'الفئة' : 'المكافأة'}</div><div style={{ fontSize: 14 }}>{card.tierName || card.rewardText}</div></div>
-        <div><div style={L}>النقاط</div><div className="num" style={{ fontSize: 14 }}>{n(card.points)}</div></div>
+    );
+  }
+
+  return (
+    <div style={shell}>
+      <div className="row" style={{ justifyContent: 'space-between', padding: '14px 16px 12px', gap: 10 }}>
+        <div className="row" style={{ gap: 9, minWidth: 0 }}>
+          {merchant.logoUrl ? <img src={merchant.logoUrl} alt="" style={{ height: 30, maxWidth: 110, objectFit: 'contain', borderRadius: 6 }} /> : <MerchantBadge letter={merchant.logoLetter} color={merchant.logoColor} size={30} />}
+          <b style={{ fontWeight: 600, fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</b>
+        </div>
+        <div style={{ textAlign: 'left', lineHeight: 1.15, flex: 'none' }}><div style={L}>الطلّات</div><div className="num" style={{ fontSize: 20, fontWeight: 500 }}>{card.rewards ? card.stampsRequired : card.stamps}/{card.stampsRequired}</div></div>
+      </div>
+      {style.layout === 'story'
+        ? <img src={'/strips/' + storyFolder(style) + '/' + idx + '.jpg'} alt={card.rewards > 0 ? 'المكافأة جاهزة' : card.stamps + ' من ' + card.stampsRequired} style={{ width: '100%', aspectRatio: '1125 / 369', display: 'block', objectFit: 'cover' }} />
+        : <div role="img" aria-label={card.stamps + ' من ' + card.stampsRequired} style={{ width: '100%', aspectRatio: '1125 / 369', lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block" ') }} />}
+      <div style={{ display: 'grid', gridTemplateColumns: fields.length === 3 ? '1.3fr 1fr 1fr' : fields.length === 2 ? '1.3fr 1fr' : '1fr', gap: 10, padding: '14px 16px 4px' }}>
+        {fields.map((f) => { const [l, v] = FIELD[f](card); return <div key={f} style={{ minWidth: 0 }}><div style={L}>{l}</div><div className={f === 'name' ? '' : 'num'} style={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</div></div>; })}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 0 18px' }}>
         <div style={{ background: '#fff', borderRadius: 10, padding: 8, lineHeight: 0 }}>
@@ -35,6 +72,18 @@ export default function WalletPass({ merchant, theme, color, card, width = 340, 
       </div>
     </div>
   );
+}
+
+/** Just the picture strip (story image or generated stamp/banner SVG). */
+export function Strip({ style, card, className, radius = 18 }) {
+  const svg = useMemo(() => (style && style.layout !== 'story' ? stripSvg(style, { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards }) : null), [style, card.stamps, card.stampsRequired, card.rewards]);
+  const box = { width: '100%', borderRadius: radius, overflow: 'hidden', display: 'block', aspectRatio: '1125/369' };
+  if (!style || style.layout === 'story') return <img className={className} src={style ? '/strips/' + storyFolder(style) + '/' + (card.stripIndex ?? 0) + '.jpg' : card.strip} alt="" style={{ ...box, objectFit: 'cover' }} />;
+  return <div className={className} aria-hidden="true" style={{ ...box, lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block" ') }} />;
+}
+
+export function FlipHint({ onClick, side }) {
+  return <button className="btn btn-ghost btn-sm" onClick={onClick}><Icon name="card" size={16} />{side === 'front' ? 'اعرض خلف البطاقة' : 'اعرض الوجه'}</button>;
 }
 
 function PlaceholderQr() {

@@ -5,7 +5,7 @@ import { api } from '../../api.js';
 import { useSession } from '../../App.jsx';
 import { useConsole } from './Layout.jsx';
 import { ErrorBox, Icon, Spinner, useLoad, useToast } from '../../ui.jsx';
-import WalletPass from '../../components/WalletPass.jsx';
+import WalletPass, { consoleCard } from '../../components/WalletPass.jsx';
 import { ago, n, omr, TX_LABEL } from '../../fmt.js';
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -46,7 +46,7 @@ export default function Home() {
         <section className="tile span-5" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}><h2>بطاقتك في المحافظ</h2><span className="muted num">{n(k.members)} عضو</span></div>
           <div className="center" style={{ flex: 1, background: 'var(--teal-xl)', borderRadius: 22, padding: 18 }}>
-            <WalletPass merchant={{ name: merchant.name, logoLetter: merchant.logo_letter, logoColor: merchant.logo_color }} theme={program.theme} color={program.color} card={sample} width={290} />
+            <WalletPass {...consoleCard(merchant, program)} card={sample} width={290} />
           </div>
           <Link to="/app/card" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }}>عدّل التصميم</Link>
         </section>

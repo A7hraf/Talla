@@ -5,6 +5,10 @@ import bcrypt from 'bcryptjs';
 import { q, one, id } from '../db.js';
 import { ah, parse, HttpError, normPhone } from '../lib/util.js';
 import { requireUser, requireOwner, pinLookup } from '../auth.js';
+import { saveAsset, listAssets } from '../lib/assets.js';
+import { normalizeDesign } from '../../shared/design.js';
+import { listRewards, issueCoupons, REWARD_ICONS, activeCoupons } from '../lib/extras.js';
+import { smartScore, segmentSql, SEGMENTS } from '../lib/smart.js';
 import { getProgram, cardView, createCustomer, adjustCustomer, recentTransactions, THEMES, COLORS } from '../lib/cards.js';
 import { dashboard, insights, askAssistant } from '../lib/analytics.js';
 import { sendWhatsapp, whatsappReady } from '../lib/messaging.js';
@@ -19,7 +23,26 @@ r.use(requireUser);
 r.get('/merchant', ah(async (req, res) => {
   const m = await one('SELECT * FROM merchants WHERE id = $1', [req.merchantId]);
   const program = await getProgram(req.merchantId);
-  res.json({ merchant: m, program });
+  res.json({ merchant: m, program: { ...program, design: program.designN, designN: undefined } });
+}));
+
+const zInfo = z.object({
+  about: z.string().trim().max(300).optional().nullable(), hours: z.string().trim().max(200).optional().nullable(),
+  phone: z.string().trim().max(30).optional().nullable(), whatsapp: z.string().trim().max(30).optional().nullable(),
+  website: z.string().trim().max(120).optional().nullable(), instagram: z.string().trim().max(60).optional().nullable(),
+  terms: z.string().trim().max(500).optional().nullable()
+});
+r.put('/merchant/info', requireOwner, ah(async (req, res) => {
+  const b = parse(zInfo, req.body);
+  const info = Object.fromEntries(Object.entries(b).filter(([, v]) => v));
+  const m = await one('UPDATE merchants SET info = $1 WHERE id = $2 RETURNING *', [JSON.stringify(info), req.merchantId]);
+  res.json({ merchant: m });
+}));
+
+r.get('/assets', ah(async (req, res) => res.json({ assets: await listAssets(req.merchantId) })));
+r.post('/assets', requireOwner, ah(async (req, res) => {
+  const b = parse(z.object({ kind: z.enum(['logo', 'banner', 'stamp_bg', 'reward']), dataUrl: z.string().max(2400000) }), req.body);
+  res.status(201).json({ asset: await saveAsset(req.merchantId, b.kind, b.dataUrl) });
 }));
 
 r.put('/merchant', requireOwner, ah(async (req, res) => {
@@ -33,16 +56,30 @@ const zTier = z.object({ key: z.string().regex(/^[a-z_]{2,20}$/), name: z.string
 
 r.put('/program', requireOwner, ah(async (req, res) => {
   const b = parse(z.object({
-    theme: z.enum(THEMES), color: z.enum(COLORS), stampsRequired: z.coerce.number().int().min(4).max(20),
+    theme: z.enum(THEMES).optional(), color: z.enum(COLORS).optional(), stampsRequired: z.coerce.number().int().min(4).max(20),
     rewardText: z.string().trim().min(2).max(40), pointsPerOmr: z.coerce.number().int().min(0).max(1000),
     redeemPoints: z.coerce.number().int().min(1).max(100000), redeemValue: z.coerce.number().min(0.001).max(1000),
     cashbackPct: z.coerce.number().min(0).max(50), welcomeStamps: z.coerce.number().int().min(0).max(5),
     referralStamps: z.coerce.number().int().min(0).max(5).default(1), birthdayStamps: z.coerce.number().int().min(0).max(10).default(2),
     feedbackEnabled: z.boolean().default(true),
+    design: z.any().optional(),
+    stampCooldownMin: z.coerce.number().int().min(0).max(1440).default(0), dailyStampLimit: z.coerce.number().int().min(0).max(20).default(0),
+    pointsExpiryDays: z.coerce.number().int().min(0).max(1095).default(0),
+    challenge: z.object({ active: z.boolean().default(false), visits: z.coerce.number().int().min(2).max(20).default(3), days: z.coerce.number().int().min(1).max(90).default(14), bonus: z.coerce.number().int().min(1).max(5).default(1) }).optional(),
     tiers: z.array(zTier).min(1).max(5)
   }), req.body);
   const tiers = sortedTiers(b.tiers);
   if (tiers[0].minPoints !== 0) throw new HttpError(400, 'invalid_tiers', 'أول فئة يجب أن تبدأ من 0 نقطة');
+  const prev = await getProgram(req.merchantId);
+  const design = b.design ? normalizeDesign(b.design) : prev.designN;
+  if (design.logoAssetId || design.base.bannerAssetId || design.base.stampImageAssetId) {
+    const ids = [design.logoAssetId, design.base.bannerAssetId, design.base.stampImageAssetId, ...Object.values(design.tiers).flatMap((t) => [t.bannerAssetId, t.stampImageAssetId])].filter(Boolean);
+    const own = await q('SELECT id FROM assets WHERE merchant_id = $1 AND id = ANY($2::text[])', [req.merchantId, ids]);
+    if (own.length !== new Set(ids).size) throw new HttpError(400, 'bad_asset', 'صورة غير موجودة');
+  }
+  b.theme = design.base.theme; b.color = design.base.houseColor;
+  await q('UPDATE programs SET design = $1, stamp_cooldown_min = $3, daily_stamp_limit = $4, points_expiry_days = $5, challenge = $6 WHERE merchant_id = $2',
+    [JSON.stringify(design), req.merchantId, b.stampCooldownMin, b.dailyStampLimit, b.pointsExpiryDays, JSON.stringify(b.challenge || prev.challenge || {})]);
   const p = await one(`UPDATE programs SET theme=$1, color=$2, stamps_required=$3, reward_text=$4, points_per_omr=$5, redeem_points=$6, redeem_value=$7,
       cashback_pct=$8, welcome_stamps=$9, tiers=$10, referral_stamps=$12, birthday_stamps=$13, feedback_enabled=$14, updated_at=now() WHERE merchant_id=$11 RETURNING *`,
     [b.theme, b.color, b.stampsRequired, b.rewardText, b.pointsPerOmr, b.redeemPoints, b.redeemValue, b.cashbackPct, b.welcomeStamps, JSON.stringify(tiers), req.merchantId,
@@ -65,6 +102,47 @@ r.get('/feedback', ah(async (req, res) => {
   const byStaff = await q(`SELECT s.name, count(*)::int AS n, round(avg(f.rating)::numeric, 2)::float AS avg FROM feedback f JOIN staff s ON s.id = f.staff_id
     WHERE f.merchant_id = $1 AND f.created_at > now() - interval '90 days' GROUP BY s.name HAVING count(*) >= 3 ORDER BY avg DESC`, [req.merchantId]);
   res.json({ feedback: rows, summary: sum, byBranch, byStaff });
+}));
+
+// ---------- rewards menu ----------
+const zReward = z.object({ name: z.string().trim().min(2).max(40), description: z.string().trim().max(120).optional().nullable(), points: z.coerce.number().int().min(1).max(100000), icon: z.enum(REWARD_ICONS).default('gift'), active: z.boolean().default(true) });
+r.get('/rewards', ah(async (req, res) => {
+  const stats = await q(`SELECT note AS name, count(*)::int AS n FROM transactions WHERE merchant_id = $1 AND type = 'catalog_redeem' AND created_at > now() - interval '30 days' GROUP BY note`, [req.merchantId]);
+  res.json({ rewards: await listRewards(req.merchantId), stats });
+}));
+r.post('/rewards', requireOwner, ah(async (req, res) => {
+  const b = parse(zReward, req.body);
+  res.status(201).json({ reward: await one('INSERT INTO rewards (id, merchant_id, name, description, points, icon, active) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *', [id(), req.merchantId, b.name, b.description || null, b.points, b.icon, b.active]) });
+}));
+r.put('/rewards/:id', requireOwner, ah(async (req, res) => {
+  const b = parse(zReward, req.body);
+  const row = await one('UPDATE rewards SET name=$1, description=$2, points=$3, icon=$4, active=$5 WHERE id=$6 AND merchant_id=$7 RETURNING *', [b.name, b.description || null, b.points, b.icon, b.active, req.params.id, req.merchantId]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ reward: row });
+}));
+r.delete('/rewards/:id', requireOwner, ah(async (req, res) => {
+  await q('DELETE FROM rewards WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
+  res.json({ ok: true });
+}));
+
+// ---------- coupons ----------
+r.get('/coupons', ah(async (req, res) => {
+  res.json({ batches: await q(`SELECT batch, min(title) AS title, min(kind) AS kind, max(value)::float AS value, min(source) AS source, min(created_at) AS created_at, max(expires_at) AS expires_at,
+      count(*)::int AS issued, count(used_at)::int AS used, count(*) FILTER (WHERE used_at IS NULL AND expires_at < now())::int AS expired
+    FROM coupons WHERE merchant_id = $1 GROUP BY batch ORDER BY min(created_at) DESC LIMIT 30`, [req.merchantId]) });
+}));
+r.post('/coupons', requireOwner, ah(async (req, res) => {
+  const b = parse(zCoupon.extend({ audience: z.string().max(40).optional(), customerIds: z.array(z.string()).max(5000).optional() }), req.body);
+  if ((b.kind === 'percent' && (b.value <= 0 || b.value > 100)) || (b.kind === 'amount' && b.value <= 0)) throw new HttpError(400, 'bad_value', 'قيمة الخصم غير صحيحة');
+  let ids = b.customerIds || [];
+  if (!ids.length) {
+    const seg = segmentSql(b.audience || 'all');
+    ids = (await q(`SELECT c.id FROM customers c WHERE c.merchant_id = $1 AND ${seg.sql}`, [req.merchantId, ...seg.params])).map((x) => x.id);
+  } else {
+    ids = (await q('SELECT id FROM customers WHERE merchant_id = $1 AND id = ANY($2::text[])', [req.merchantId, ids])).map((x) => x.id);
+  }
+  if (!ids.length) throw new HttpError(400, 'no_customers', 'لا يوجد عملاء في هذه الفئة');
+  res.status(201).json(await issueCoupons(req.merchantId, ids, { ...b, source: b.customerIds ? 'manual' : 'segment:' + (b.audience || 'all') }));
 }));
 
 // ---------- branches ----------
@@ -126,29 +204,25 @@ r.post('/staff/:id/reset-pin', requireOwner, ah(async (req, res) => {
   res.json({ staff: row, pin });
 }));
 
+const zCoupon = z.object({ title: z.string().trim().min(2).max(50), kind: z.enum(['percent', 'amount', 'item']), value: z.coerce.number().min(0).max(1000).default(0), minBill: z.coerce.number().min(0).max(1000).default(0), days: z.coerce.number().int().min(0).max(365).default(14) });
+
 // ---------- customers ----------
-const SEG = {
-  all: 'TRUE', premium: "c.tier <> 'regular'",
-  at_risk: "c.last_visit_at IS NOT NULL AND c.last_visit_at < now() - interval '30 days'",
-  new: "c.joined_at > now() - interval '30 days'", rewards: 'c.rewards > 0'
-};
 const SORT = { last: 'c.last_visit_at DESC NULLS LAST', points: 'c.points DESC', visits: 'c.visits DESC', name: 'c.name ASC', joined: 'c.joined_at DESC' };
 
 r.get('/customers', ah(async (req, res) => {
-  const seg = SEG[req.query.segment] ? req.query.segment : 'all';
+  const seg = segmentSql(String(req.query.segment || 'all'));
   const sort = SORT[req.query.sort] ? req.query.sort : 'last';
   const page = Math.max(1, Number(req.query.page) || 1), size = 25;
   const term = String(req.query.q || '').trim();
-  const params = [req.merchantId];
-  let where = 'c.merchant_id = $1 AND ' + SEG[seg];
-  if (term) { params.push('%' + term + '%'); params.push('%' + term.replace(/\D/g, '') + '%'); where += ` AND (c.name ILIKE $2 OR ($3 <> '%%' AND c.phone LIKE $3) OR c.code = upper($4))`; params.push(term); }
+  const params = [req.merchantId, ...seg.params];
+  let where = 'c.merchant_id = $1 AND ' + seg.sql;
+  if (term) { const k = params.length; params.push('%' + term + '%', '%' + term.replace(/\D/g, '') + '%', term); where += ` AND (c.name ILIKE $${k + 1} OR ($${k + 2} <> '%%' AND c.phone LIKE $${k + 2}) OR c.code = upper($${k + 3}))`; }
   const total = (await one(`SELECT count(*)::int AS n FROM customers c WHERE ${where}`, params)).n;
   const rows = await q(`SELECT c.* FROM customers c WHERE ${where} ORDER BY ${SORT[sort]} LIMIT ${size} OFFSET ${(page - 1) * size}`, params);
   const program = await getProgram(req.merchantId);
-  const counts = await one(`SELECT count(*)::int AS all, count(*) FILTER (WHERE ${SEG.premium.replaceAll('c.', '')})::int AS premium,
-    count(*) FILTER (WHERE ${SEG.at_risk.replaceAll('c.', '')})::int AS at_risk, count(*) FILTER (WHERE ${SEG.new.replaceAll('c.', '')})::int AS new,
-    count(*) FILTER (WHERE rewards > 0)::int AS rewards FROM customers WHERE merchant_id = $1`, [req.merchantId]);
-  res.json({ total, page, size, counts, customers: rows.map((c) => cardView(c, program)) });
+  const counts = await one(`SELECT ${Object.entries(SEGMENTS).map(([k, v]) => `count(*) FILTER (WHERE ${v})::int AS ${k}`).join(', ')} FROM customers c WHERE c.merchant_id = $1`, [req.merchantId]);
+  const tags = await q('SELECT t AS tag, count(*)::int AS n FROM customers, unnest(tags) t WHERE merchant_id = $1 GROUP BY t ORDER BY n DESC LIMIT 20', [req.merchantId]);
+  res.json({ total, page, size, counts, tags, customers: rows.map((c) => ({ ...cardView(c, program), smart: smartScore(c), tags: c.tags })) });
 }));
 
 r.post('/customers', ah(async (req, res) => {
@@ -163,7 +237,53 @@ r.post('/customers', ah(async (req, res) => {
 r.get('/customers/:id', ah(async (req, res) => {
   const c = await one('SELECT * FROM customers WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
   if (!c) throw new HttpError(404, 'not_found');
-  res.json({ customer: cardView(c, await getProgram(req.merchantId)), history: await recentTransactions(req.merchantId, c.id, 30) });
+  const fb = await q('SELECT rating, comment, created_at FROM feedback WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 5', [c.id]);
+  res.json({ customer: { ...cardView(c, await getProgram(req.merchantId)), smart: smartScore(c), tags: c.tags, notes: c.notes },
+    history: await recentTransactions(req.merchantId, c.id, 30), coupons: await activeCoupons(c.id), feedback: fb });
+}));
+
+r.put('/customers/:id', ah(async (req, res) => {
+  const b = parse(z.object({ name: z.string().trim().min(2).max(60), phone: z.string(), birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable().or(z.literal('')),
+    tags: z.array(z.string().trim().min(1).max(30)).max(12).default([]), notes: z.string().trim().max(1000).optional().nullable(), whatsappOptIn: z.boolean().optional() }), req.body);
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, 'bad_phone', 'رقم الهاتف غير صحيح');
+  const clash = await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2 AND id<>$3', [req.merchantId, phone, req.params.id]);
+  if (clash) throw new HttpError(409, 'exists', 'هذا الرقم مسجّل لعميل آخر');
+  const row = await one(`UPDATE customers SET name=$1, phone=$2, birthday=$3, tags=$4, notes=$5, whatsapp_opt_in=coalesce($6, whatsapp_opt_in) WHERE id=$7 AND merchant_id=$8 RETURNING *`,
+    [b.name, phone, b.birthday || null, [...new Set(b.tags)], b.notes || null, b.whatsappOptIn ?? null, req.params.id, req.merchantId]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ customer: cardView(row, await getProgram(req.merchantId)) });
+}));
+
+r.delete('/customers/:id', requireOwner, ah(async (req, res) => {
+  const row = await one('DELETE FROM customers WHERE id=$1 AND merchant_id=$2 RETURNING id', [req.params.id, req.merchantId]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ ok: true });
+}));
+
+/** Import members from CSV rows already parsed in the browser: [{name, phone, birthday?, points?, stamps?, tags?}] */
+r.post('/customers/import', requireOwner, ah(async (req, res) => {
+  const b = parse(z.object({ rows: z.array(z.object({ name: z.string().trim().min(1).max(60), phone: z.string().max(30), birthday: z.string().max(10).optional().nullable(),
+    points: z.coerce.number().int().min(0).max(1000000).optional(), stamps: z.coerce.number().int().min(0).max(19).optional(), tags: z.string().max(200).optional().nullable() })).min(1).max(2000) }), req.body);
+  let added = 0, skipped = 0; const errors = [];
+  for (const [i, row] of b.rows.entries()) {
+    const phone = normPhone(row.phone);
+    if (!phone) { skipped++; if (errors.length < 10) errors.push({ row: i + 2, error: 'رقم غير صحيح' }); continue; }
+    if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [req.merchantId, phone])) { skipped++; continue; }
+    const bd = /^\d{4}-\d{2}-\d{2}$/.test(row.birthday || '') ? row.birthday : null;
+    const c = await createCustomer(req.merchantId, { name: row.name, phone, birthday: bd, source: 'import', whatsappOptIn: true });
+    const tags = (row.tags || '').split(/[,،;|]/).map((t) => t.trim()).filter(Boolean).slice(0, 12);
+    if (row.points || row.stamps || tags.length) await q('UPDATE customers SET points = points + $1, lifetime_points = lifetime_points + $1, stamps = least(stamps + $2, 19), tags = $3 WHERE id = $4', [row.points || 0, row.stamps || 0, tags, c.id]);
+    added++;
+  }
+  res.json({ added, skipped, errors });
+}));
+
+r.post('/customers/:id/coupon', requireOwner, ah(async (req, res) => {
+  const b = parse(zCoupon, req.body);
+  const c = await one('SELECT id FROM customers WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
+  if (!c) throw new HttpError(404, 'not_found');
+  res.status(201).json(await issueCoupons(req.merchantId, [c.id], { ...b, source: 'manual' }));
 }));
 
 r.post('/customers/:id/adjust', ah(async (req, res) => {

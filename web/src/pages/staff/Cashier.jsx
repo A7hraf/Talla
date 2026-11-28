@@ -4,6 +4,7 @@ import { api } from '../../api.js';
 import { useSession } from '../../App.jsx';
 import { Field, Icon, Logo, MerchantBadge, Modal, Spinner, StampDots, useToast } from '../../ui.jsx';
 import { n, omr, TIER_CHIP, TX_LABEL, ago } from '../../fmt.js';
+import { Strip } from '../../components/WalletPass.jsx';
 
 export default function Cashier() {
   const { me } = useSession();
@@ -83,6 +84,14 @@ function Counter() {
   const doRedeem = async (kind, omrValue) => {
     setBusy(true);
     try {
+      if (kind === 'catalog') {
+        const r = await api.post('/api/staff/redeem-catalog', { customerId: found.card.id, rewardId: redeem.reward.id, branchId: branchId || null });
+        setRedeem(null); await refreshFound(r.card); toast('قدّم ' + r.reward.name + ' · خُصمت ' + r.reward.points + ' نقطة'); return;
+      }
+      if (kind === 'coupon') {
+        const r = await api.post('/api/staff/redeem-coupon', { customerId: found.card.id, couponId: redeem.coupon.id, billOmr: Number(omrValue) || 0, branchId: branchId || null });
+        setRedeem(null); await refreshFound(found.card); toast(r.discountOmr ? 'اخصم ' + omr(r.discountOmr) + ' من الفاتورة' : 'استُخدم الكوبون: ' + r.coupon.title); return;
+      }
       const url = kind === 'reward' ? '/api/staff/redeem-reward' : kind === 'points' ? '/api/staff/redeem-points' : '/api/staff/redeem-cashback';
       const r = await api.post(url, { customerId: found.card.id, omr: Number(omrValue) || 0, branchId: branchId || null });
       setRedeem(null); await refreshFound(r.card);
@@ -118,7 +127,7 @@ function Counter() {
             <span className="avatar" style={{ width: 52, height: 52, background: 'var(--teal-xl)', color: 'var(--teal-d)', fontSize: 22 }}>{c.name[0]}</span>
             <div style={{ flex: 1 }}><h2>{c.name}</h2><div className="row" style={{ gap: 8, marginTop: 4, flexWrap: 'wrap' }}><span className={TIER_CHIP[c.tier]}>{c.tierName}</span><span className="hint ltr">{c.code}</span><span className="hint">آخر زيارة {ago(c.lastVisitAt)}</span></div></div>
           </div>
-          <img src={c.strip} alt="" className={result ? 'pop' : ''} key={c.stripIndex} style={{ width: '100%', borderRadius: 18, display: 'block', aspectRatio: '1125/369', objectFit: 'cover' }} />
+          <Strip style={c.style} card={c} className={result ? 'pop' : ''} key={c.stripIndex + '-' + c.stamps} />
           <div className="grid-3 keep">
             <Box l="الأختام" v={<><StampDots filled={c.stamps} total={c.stampsRequired} /><div className="num" style={{ marginTop: 4 }}>{c.stamps} / {c.stampsRequired}</div></>} />
             <Box l="النقاط" v={<><b className="display num" style={{ fontSize: 24 }}>{n(c.points)}</b><div className="hint num">= {omr(c.pointsValueOmr)}</div></>} />
@@ -132,6 +141,9 @@ function Counter() {
           )}
           {result && result.birthdayStamps > 0 && (
             <div role="status" className="row pop" style={{ background: '#FFE6A8', borderRadius: 16, padding: '12px 14px' }}><Icon name="cake" /><span>عيد ميلاد سعيد! أُضيفت {result.birthdayStamps} أختام هدية. هنّئ {c.name.split(' ')[0]}.</span></div>
+          )}
+          {result && result.challengeStamps > 0 && (
+            <div role="status" className="row pop" style={{ background: '#DDF3EA', borderRadius: 16, padding: '12px 14px' }}><Icon name="star" /><span>أكمل تحدّي الزيارات! +{result.challengeStamps} ختم هدية.</span></div>
           )}
           {result && result.referrerName && (
             <div role="status" className="row pop" style={{ background: '#FFD9D2', borderRadius: 16, padding: '12px 14px' }}><Icon name="share" /><span>أول زيارة لصديق دعاه {result.referrerName}، وصل له ختم الهدية.</span></div>
@@ -147,6 +159,38 @@ function Counter() {
             <button className="btn btn-soft" disabled={c.pointsValueOmr <= 0 || busy} onClick={() => setRedeem({ kind: 'points', max: c.pointsValueOmr })}>استبدل نقاط</button>
             <button className="btn btn-soft" disabled={c.cashback <= 0 || busy} onClick={() => setRedeem({ kind: 'cashback', max: c.cashback })}>كاش باك</button>
           </div>
+          {found.coupons && found.coupons.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span className="label">كوبونات العميل</span>
+              {found.coupons.map((k) => (
+                <div key={k.id} className="coupon-mini" style={{ justifyContent: 'space-between' }}>
+                  <span className="row" style={{ gap: 8 }}><Icon name="gift" size={16} /><b>{k.title}</b>{Number(k.min_bill) > 0 && <span className="hint num">فوق {omr(k.min_bill)}</span>}</span>
+                  <button className="btn btn-sun btn-sm" disabled={busy} onClick={() => setRedeem({ kind: 'coupon', coupon: k })}>استخدم</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {found.rewardsMenu && found.rewardsMenu.length > 0 && (
+            <div>
+              <span className="label">قائمة المكافآت (بالنقاط)</span>
+              <div className="menu-row">
+                {found.rewardsMenu.map((m) => {
+                  const ok = c.points >= m.points;
+                  return (
+                    <button key={m.id} className={'menu-item' + (ok ? '' : ' locked')} disabled={!ok || busy} onClick={() => setRedeem({ kind: 'catalog', reward: m })} title={ok ? 'استبدل' : 'يحتاج ' + (m.points - c.points) + ' نقطة'}>
+                      <img src={'/stamps/' + m.icon + '.png'} alt="" /><b>{m.name}</b><span className="num hint">{n(m.points)} نقطة</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {(found.notes || (found.tags && found.tags.length > 0)) && (
+            <div className="smart-box" style={{ padding: '10px 14px' }}>
+              {found.tags && found.tags.length > 0 && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{found.tags.map((t) => <span key={t} className="chip">#{t}</span>)}</div>}
+              {found.notes && <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>📝 {found.notes}</p>}
+            </div>
+          )}
           {c.nextTier && <p className="hint num">باقي {n(c.nextTier.remaining)} نقطة للوصول إلى {c.nextTier.name}.</p>}
           <details><summary className="label" style={{ cursor: 'pointer' }}>آخر العمليات</summary>
             <ol style={{ listStyle: 'none', padding: 0, margin: '8px 0 0' }}>{found.history.map((t) => <li key={t.id} className="row num" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid #EDF2F1' }}><span>{TX_LABEL[t.type]}{t.amount_omr ? ' · ' + omr(t.amount_omr) : ''}</span><span className="hint">{ago(t.created_at)}</span></li>)}</ol>
@@ -154,7 +198,7 @@ function Counter() {
         </section>
       )}
       {scan && <Scanner onClose={() => setScan(false)} onCode={(code) => { setScan(false); setQuery(code); lookup(code); }} />}
-      {redeem && <RedeemModal kind={redeem.kind} max={redeem.max} card={c} program={found.program} busy={busy} onClose={() => setRedeem(null)} onConfirm={(v) => doRedeem(redeem.kind, v)} />}
+      {redeem && <RedeemModal kind={redeem.kind} max={redeem.max} item={redeem.reward || redeem.coupon} card={c} program={found.program} busy={busy} onClose={() => setRedeem(null)} onConfirm={(v) => doRedeem(redeem.kind, v)} />}
       {adding && <NewCustomer onClose={() => setAdding(false)} onDone={(card) => { setAdding(false); setQuery(card.code); lookup(card.code); }} />}
     </div>
   );
@@ -162,8 +206,21 @@ function Counter() {
 
 const Box = ({ l, v }) => <div style={{ background: 'var(--teal-xl)', borderRadius: 16, padding: '12px 14px' }}><div className="hint">{l}</div>{v}</div>;
 
-function RedeemModal({ kind, max, card, program, busy, onClose, onConfirm }) {
+function RedeemModal({ kind, max, item, card, program, busy, onClose, onConfirm }) {
   const [v, setV] = useState(max ? String(max) : '');
+  if (kind === 'catalog') return (
+    <Modal title={'استبدال ' + item.name} onClose={onClose}>
+      <div className="row" style={{ gap: 14 }}><img src={'/stamps/' + item.icon + '.png'} alt="" width="72" /><p>سيُخصم <b className="num">{n(item.points)}</b> نقطة من {card.name}. يبقى له <b className="num">{n(card.points - item.points)}</b>.</p></div>
+      <div className="row"><button className="btn btn-primary" disabled={busy} onClick={() => onConfirm(0)}>تأكيد</button><button className="btn btn-ghost" onClick={onClose}>إلغاء</button></div>
+    </Modal>
+  );
+  if (kind === 'coupon') return (
+    <Modal title={'كوبون: ' + item.title} onClose={onClose}>
+      {item.kind === 'item' ? <p>قدّم للعميل: <b>{item.title}</b>. يُستخدم الكوبون مرة واحدة.</p> : <Field label="مبلغ الفاتورة قبل الخصم (ر.ع)" id="cbill" hint={item.kind === 'percent' ? 'خصم ' + Number(item.value) + '% يُحسب تلقائياً' : 'خصم ' + Number(item.value).toFixed(3) + ' ر.ع'}><input id="cbill" className="input ltr num" inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} autoFocus /></Field>}
+      {item.kind === 'percent' && Number(v) > 0 && <p className="num">الخصم: <b>{omr(Math.round(Number(v) * Number(item.value) * 10) / 1000)}</b></p>}
+      <div className="row"><button className="btn btn-primary" disabled={busy || (item.kind === 'percent' && !(Number(v) > 0))} onClick={() => onConfirm(v)}>تأكيد</button><button className="btn btn-ghost" onClick={onClose}>إلغاء</button></div>
+    </Modal>
+  );
   const title = kind === 'reward' ? 'صرف ' + card.rewardText : kind === 'points' ? 'استبدال نقاط' : 'استخدام الكاش باك';
   return (
     <Modal title={title} onClose={onClose}>

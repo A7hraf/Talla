@@ -8,18 +8,29 @@ import { ah, parse, HttpError, normPhone } from '../lib/util.js';
 import { getProgram, cardView, createCustomer } from '../lib/cards.js';
 import { buildApplePass, googleSaveLink, appleReady, googleReady } from '../lib/wallet.js';
 import { config } from '../env.js';
+import { getAsset } from '../lib/assets.js';
+import { stripPng } from '../lib/render.js';
+import { styleFor } from '../../shared/design.js';
+import { listRewards, activeCoupons, couponLabel, expiryWarning } from '../lib/extras.js';
 
 const r = Router();
 const joinLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const base = (req) => config.publicUrl || (req.protocol + '://' + req.get('host'));
 
-const publicMerchant = (m) => ({ name: m.name, slug: m.slug, logoLetter: m.logo_letter, logoColor: m.logo_color, businessType: m.business_type });
+const publicMerchant = (m, p) => ({ name: m.name, slug: m.slug, logoLetter: m.logo_letter, logoColor: m.logo_color, businessType: m.business_type,
+  logoUrl: p && p.designN.logoAssetId ? '/api/public/asset/' + p.designN.logoAssetId : null, logoText: p ? p.designN.logoText : '', info: m.info || {} });
+
+r.get('/asset/:id', ah(async (req, res) => {
+  const a = await getAsset(req.params.id);
+  if (!a) throw new HttpError(404, 'not_found');
+  res.set({ 'Content-Type': a.mime, 'Cache-Control': 'public, max-age=31536000, immutable' }).send(a.data);
+}));
 
 r.get('/merchant/:slug', ah(async (req, res) => {
   const m = await one('SELECT * FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);
   if (!m) throw new HttpError(404, 'not_found', 'هذا البرنامج غير موجود');
   const p = await getProgram(m.id);
-  res.json({ merchant: publicMerchant(m), program: { referralStamps: p.referral_stamps, birthdayStamps: p.birthday_stamps, theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
+  res.json({ merchant: publicMerchant(m, p), design: { front: p.designN.front, showName: p.designN.showName }, style: styleFor(p.designN, 'regular'), program: { referralStamps: p.referral_stamps, birthdayStamps: p.birthday_stamps, theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
 }));
 
 r.post('/join/:slug', joinLimiter, ah(async (req, res) => {
@@ -51,11 +62,23 @@ r.get('/card/:token', ah(async (req, res) => {
        AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.customer_id = t.customer_id AND f.created_at > t.created_at)
      ORDER BY t.created_at DESC LIMIT 1`, [c.id]) : null;
   const referrals = await one('SELECT count(*)::int AS joined, count(*) FILTER (WHERE referral_paid)::int AS paid FROM customers WHERE referred_by = $1', [c.id]);
-  res.json({ merchant: publicMerchant(m), card, theme: p.theme, color: p.color, history, branches, wallet: { apple: appleReady(), google: googleReady() },
+  res.json({ merchant: publicMerchant(m, p), design: { front: p.designN.front, showName: p.designN.showName }, card, theme: p.theme, color: p.color, history, branches, wallet: { apple: appleReady(), google: googleReady() },
     feedbackAsk: ask ? { transactionId: ask.id, at: ask.created_at, branchName: ask.branch_name } : null,
     referral: { stamps: p.referral_stamps, link: base(req) + '/j/' + m.slug + '?ref=' + c.referral_code, joined: referrals.joined, paid: referrals.paid },
-    birthdayStamps: p.birthday_stamps });
+    birthdayStamps: p.birthday_stamps,
+    rewardsMenu: (await listRewards(m.id, true)).map((x) => ({ id: x.id, name: x.name, description: x.description, points: x.points, icon: x.icon })),
+    coupons: (await activeCoupons(c.id)).map((x) => ({ ...x, label: couponLabel(x) })),
+    pointsExpireInDays: expiryWarning(p, c),
+    challenge: await challengeProgress(p, c) });
 }));
+
+async function challengeProgress(p, c) {
+  const ch = p.challenge || {};
+  if (!ch.active) return null;
+  const n = await one(`SELECT count(*)::int AS n FROM transactions WHERE customer_id = $1 AND type IN ('visit','purchase') AND NOT flagged AND created_at > now() - make_interval(days => $2::int)`, [c.id, ch.days]);
+  const won = await one(`SELECT 1 FROM transactions WHERE customer_id = $1 AND type = 'challenge_bonus' AND created_at > now() - make_interval(days => $2::int)`, [c.id, ch.days]);
+  return { visits: ch.visits, days: ch.days, bonus: ch.bonus, done: Math.min(n.n, ch.visits), won: Boolean(won) };
+}
 
 const feedbackLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 r.post('/card/:token/feedback', feedbackLimiter, ah(async (req, res) => {
@@ -69,6 +92,15 @@ r.post('/card/:token/feedback', feedbackLimiter, ah(async (req, res) => {
   await one('INSERT INTO feedback (id, merchant_id, customer_id, transaction_id, branch_id, staff_id, rating, comment) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
     [id(), c.merchant_id, c.id, t.id, t.branch_id, t.staff_id, b.rating, b.comment || null]);
   res.status(201).json({ ok: true });
+}));
+
+r.get('/card/:token/strip.png', ah(async (req, res) => {
+  const c = await one('SELECT * FROM customers WHERE card_token = $1', [req.params.token]);
+  if (!c) throw new HttpError(404, 'not_found');
+  const p = await getProgram(c.merchant_id);
+  const card = cardView(c, p);
+  const png = await stripPng(card.style, { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards, index: card.stripIndex }, 1125);
+  res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=300' }).send(png);
 }));
 
 r.get('/card/:token/qr.svg', ah(async (req, res) => {
@@ -89,7 +121,7 @@ async function loadForWallet(token) {
   const m = await one('SELECT * FROM merchants WHERE id = $1', [c.merchant_id]);
   const p = await getProgram(m.id);
   const branches = await q('SELECT * FROM branches WHERE merchant_id=$1', [m.id]);
-  return { merchant: m, card: cardView(c, p), branches };
+  return { merchant: m, card: cardView(c, p), branches, design: p.designN };
 }
 
 r.get('/wallet/apple/:token', ah(async (req, res) => {

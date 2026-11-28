@@ -12,6 +12,7 @@ import consoleRoutes from './routes/console.js';
 import staffRoutes from './routes/staff.js';
 import publicRoutes from './routes/public.js';
 import { HttpError } from './lib/util.js';
+import { expirePoints } from './lib/extras.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'web', 'dist');
@@ -33,6 +34,7 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false
 }));
 app.use(compression());
+app.use('/api/console/assets', express.json({ limit: '2.6mb' }));
 app.use(express.json({ limit: '200kb' }));
 app.use(cookieParser());
 
@@ -60,3 +62,8 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(config.port, () => console.log('Talla listening on :' + config.port));
+
+// Background: clear points of long-inactive members (when a shop turns expiry on), hourly.
+const runExpiry = () => expirePoints().then((n) => { if (n) console.log('expired points for ' + n + ' members'); }).catch((e) => console.error('expiry', e.message));
+setTimeout(runExpiry, 20000);
+setInterval(runExpiry, 60 * 60 * 1000).unref();
