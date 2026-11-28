@@ -1,0 +1,222 @@
+// Business owner / manager console API. Every query is scoped by req.merchantId.
+import { Router } from 'express';
+import { z } from 'zod';
+import bcrypt from 'bcryptjs';
+import { q, one, id } from '../db.js';
+import { ah, parse, HttpError, normPhone } from '../lib/util.js';
+import { requireUser, requireOwner, pinLookup } from '../auth.js';
+import { getProgram, cardView, createCustomer, adjustCustomer, recentTransactions, THEMES, COLORS } from '../lib/cards.js';
+import { dashboard, insights, askAssistant } from '../lib/analytics.js';
+import { sendWhatsapp, whatsappReady } from '../lib/messaging.js';
+import { appleReady, googleReady } from '../lib/wallet.js';
+import { config } from '../env.js';
+import { sortedTiers } from '../lib/loyalty.js';
+
+const r = Router();
+r.use(requireUser);
+
+// ---------- business & program ----------
+r.get('/merchant', ah(async (req, res) => {
+  const m = await one('SELECT * FROM merchants WHERE id = $1', [req.merchantId]);
+  const program = await getProgram(req.merchantId);
+  res.json({ merchant: m, program });
+}));
+
+r.put('/merchant', requireOwner, ah(async (req, res) => {
+  const b = parse(z.object({ name: z.string().trim().min(2).max(60), logoColor: z.string().regex(/^#[0-9a-fA-F]{6}$/), logoLetter: z.string().trim().min(1).max(2), phone: z.string().optional().nullable() }), req.body);
+  const m = await one('UPDATE merchants SET name=$1, logo_color=$2, logo_letter=$3, phone=$4 WHERE id=$5 RETURNING *',
+    [b.name, b.logoColor, b.logoLetter, b.phone ? normPhone(b.phone) : null, req.merchantId]);
+  res.json({ merchant: m });
+}));
+
+const zTier = z.object({ key: z.string().regex(/^[a-z_]{2,20}$/), name: z.string().trim().min(1).max(20), minPoints: z.coerce.number().int().min(0), multiplier: z.coerce.number().min(1).max(5), stampsRequired: z.coerce.number().int().min(4).max(20).nullable() });
+
+r.put('/program', requireOwner, ah(async (req, res) => {
+  const b = parse(z.object({
+    theme: z.enum(THEMES), color: z.enum(COLORS), stampsRequired: z.coerce.number().int().min(4).max(20),
+    rewardText: z.string().trim().min(2).max(40), pointsPerOmr: z.coerce.number().int().min(0).max(1000),
+    redeemPoints: z.coerce.number().int().min(1).max(100000), redeemValue: z.coerce.number().min(0.001).max(1000),
+    cashbackPct: z.coerce.number().min(0).max(50), welcomeStamps: z.coerce.number().int().min(0).max(5),
+    tiers: z.array(zTier).min(1).max(5)
+  }), req.body);
+  const tiers = sortedTiers(b.tiers);
+  if (tiers[0].minPoints !== 0) throw new HttpError(400, 'invalid_tiers', 'أول فئة يجب أن تبدأ من 0 نقطة');
+  const p = await one(`UPDATE programs SET theme=$1, color=$2, stamps_required=$3, reward_text=$4, points_per_omr=$5, redeem_points=$6, redeem_value=$7,
+      cashback_pct=$8, welcome_stamps=$9, tiers=$10, updated_at=now() WHERE merchant_id=$11 RETURNING *`,
+    [b.theme, b.color, b.stampsRequired, b.rewardText, b.pointsPerOmr, b.redeemPoints, b.redeemValue, b.cashbackPct, b.welcomeStamps, JSON.stringify(tiers), req.merchantId]);
+  res.json({ program: p });
+}));
+
+// ---------- branches ----------
+const zBranch = z.object({ name: z.string().trim().min(2).max(60), address: z.string().trim().max(120).optional().nullable(), lat: z.coerce.number().min(-90).max(90).optional().nullable(), lng: z.coerce.number().min(-180).max(180).optional().nullable(), notifyRadius: z.coerce.number().int().min(50).max(1000).default(150), notifyText: z.string().trim().max(80).optional().nullable(), active: z.boolean().default(true) });
+
+r.get('/branches', ah(async (req, res) => {
+  res.json({ branches: await q(`SELECT b.*, (SELECT count(*)::int FROM staff s WHERE s.branch_id = b.id AND s.active) AS staff_count,
+    (SELECT count(*)::int FROM transactions t WHERE t.branch_id = b.id AND t.type IN ('visit','purchase') AND (t.created_at AT TIME ZONE 'Asia/Muscat')::date = (now() AT TIME ZONE 'Asia/Muscat')::date) AS today
+    FROM branches b WHERE b.merchant_id = $1 ORDER BY b.created_at`, [req.merchantId]) });
+}));
+r.post('/branches', requireOwner, ah(async (req, res) => {
+  const b = parse(zBranch, req.body);
+  res.status(201).json({ branch: await one('INSERT INTO branches (id, merchant_id, name, address, lat, lng, notify_radius, notify_text, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
+    [id(), req.merchantId, b.name, b.address || null, b.lat ?? null, b.lng ?? null, b.notifyRadius, b.notifyText || null, b.active]) });
+}));
+r.put('/branches/:id', requireOwner, ah(async (req, res) => {
+  const b = parse(zBranch, req.body);
+  const row = await one('UPDATE branches SET name=$1, address=$2, lat=$3, lng=$4, notify_radius=$5, notify_text=$6, active=$7 WHERE id=$8 AND merchant_id=$9 RETURNING *',
+    [b.name, b.address || null, b.lat ?? null, b.lng ?? null, b.notifyRadius, b.notifyText || null, b.active, req.params.id, req.merchantId]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ branch: row });
+}));
+
+// ---------- staff ----------
+const zStaff = z.object({ name: z.string().trim().min(2).max(60), phone: z.string().optional().nullable(), role: z.enum(['cashier', 'manager']), branchId: z.string().nullable().optional(), active: z.boolean().default(true) });
+
+async function uniquePin(merchantId) {
+  for (let i = 0; i < 20; i++) {
+    const pin = String(Math.floor(1000 + Math.random() * 9000));
+    if (!(await one('SELECT 1 FROM staff WHERE merchant_id=$1 AND pin_lookup=$2', [merchantId, pinLookup(merchantId, pin)]))) return pin;
+  }
+  throw new HttpError(500, 'pin_space');
+}
+
+r.get('/staff', ah(async (req, res) => {
+  res.json({ staff: await q(`SELECT s.id, s.name, s.phone, s.role, s.branch_id, s.active, s.last_seen_at, b.name AS branch,
+      (SELECT count(*)::int FROM transactions t WHERE t.staff_id = s.id AND (t.created_at AT TIME ZONE 'Asia/Muscat')::date = (now() AT TIME ZONE 'Asia/Muscat')::date) AS today,
+      (SELECT count(*)::int FROM transactions t WHERE t.staff_id = s.id AND t.flagged AND t.created_at > now() - interval '7 days') AS flagged
+    FROM staff s LEFT JOIN branches b ON b.id = s.branch_id WHERE s.merchant_id = $1 ORDER BY s.created_at`, [req.merchantId]) });
+}));
+r.post('/staff', requireOwner, ah(async (req, res) => {
+  const b = parse(zStaff, req.body);
+  const pin = await uniquePin(req.merchantId);
+  const row = await one('INSERT INTO staff (id, merchant_id, branch_id, name, phone, role, pin_hash, pin_lookup, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, name, role, branch_id, active',
+    [id(), req.merchantId, b.branchId || null, b.name, b.phone ? normPhone(b.phone) : null, b.role, await bcrypt.hash(pin, 10), pinLookup(req.merchantId, pin), b.active]);
+  res.status(201).json({ staff: row, pin });
+}));
+r.put('/staff/:id', requireOwner, ah(async (req, res) => {
+  const b = parse(zStaff, req.body);
+  const row = await one('UPDATE staff SET name=$1, phone=$2, role=$3, branch_id=$4, active=$5 WHERE id=$6 AND merchant_id=$7 RETURNING id, name, role, branch_id, active',
+    [b.name, b.phone ? normPhone(b.phone) : null, b.role, b.branchId || null, b.active, req.params.id, req.merchantId]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ staff: row });
+}));
+r.post('/staff/:id/reset-pin', requireOwner, ah(async (req, res) => {
+  const pin = await uniquePin(req.merchantId);
+  const row = await one('UPDATE staff SET pin_hash=$1, pin_lookup=$2 WHERE id=$3 AND merchant_id=$4 RETURNING id, name', [await bcrypt.hash(pin, 10), pinLookup(req.merchantId, pin), req.params.id, req.merchantId]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ staff: row, pin });
+}));
+
+// ---------- customers ----------
+const SEG = {
+  all: 'TRUE', premium: "c.tier <> 'regular'",
+  at_risk: "c.last_visit_at IS NOT NULL AND c.last_visit_at < now() - interval '30 days'",
+  new: "c.joined_at > now() - interval '30 days'", rewards: 'c.rewards > 0'
+};
+const SORT = { last: 'c.last_visit_at DESC NULLS LAST', points: 'c.points DESC', visits: 'c.visits DESC', name: 'c.name ASC', joined: 'c.joined_at DESC' };
+
+r.get('/customers', ah(async (req, res) => {
+  const seg = SEG[req.query.segment] ? req.query.segment : 'all';
+  const sort = SORT[req.query.sort] ? req.query.sort : 'last';
+  const page = Math.max(1, Number(req.query.page) || 1), size = 25;
+  const term = String(req.query.q || '').trim();
+  const params = [req.merchantId];
+  let where = 'c.merchant_id = $1 AND ' + SEG[seg];
+  if (term) { params.push('%' + term + '%'); params.push('%' + term.replace(/\D/g, '') + '%'); where += ` AND (c.name ILIKE $2 OR ($3 <> '%%' AND c.phone LIKE $3) OR c.code = upper($4))`; params.push(term); }
+  const total = (await one(`SELECT count(*)::int AS n FROM customers c WHERE ${where}`, params)).n;
+  const rows = await q(`SELECT c.* FROM customers c WHERE ${where} ORDER BY ${SORT[sort]} LIMIT ${size} OFFSET ${(page - 1) * size}`, params);
+  const program = await getProgram(req.merchantId);
+  const counts = await one(`SELECT count(*)::int AS all, count(*) FILTER (WHERE ${SEG.premium.replaceAll('c.', '')})::int AS premium,
+    count(*) FILTER (WHERE ${SEG.at_risk.replaceAll('c.', '')})::int AS at_risk, count(*) FILTER (WHERE ${SEG.new.replaceAll('c.', '')})::int AS new,
+    count(*) FILTER (WHERE rewards > 0)::int AS rewards FROM customers WHERE merchant_id = $1`, [req.merchantId]);
+  res.json({ total, page, size, counts, customers: rows.map((c) => cardView(c, program)) });
+}));
+
+r.post('/customers', ah(async (req, res) => {
+  const b = parse(z.object({ name: z.string().trim().min(2).max(60), phone: z.string(), birthday: z.string().optional().nullable() }), req.body);
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, 'bad_phone', 'رقم الهاتف غير صحيح');
+  if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [req.merchantId, phone])) throw new HttpError(409, 'exists', 'هذا الرقم مسجّل بالفعل');
+  const c = await createCustomer(req.merchantId, { name: b.name, phone, birthday: b.birthday || null, source: 'console' });
+  res.status(201).json({ customer: cardView(c, await getProgram(req.merchantId)) });
+}));
+
+r.get('/customers/:id', ah(async (req, res) => {
+  const c = await one('SELECT * FROM customers WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
+  if (!c) throw new HttpError(404, 'not_found');
+  res.json({ customer: cardView(c, await getProgram(req.merchantId)), history: await recentTransactions(req.merchantId, c.id, 30) });
+}));
+
+r.post('/customers/:id/adjust', ah(async (req, res) => {
+  const b = parse(z.object({ points: z.coerce.number().int().min(-100000).max(100000).default(0), stamps: z.coerce.number().int().min(-20).max(20).default(0), rewards: z.coerce.number().int().min(-10).max(10).default(0), note: z.string().trim().min(3).max(120) }), req.body);
+  res.json(await adjustCustomer(req.merchantId, { customerId: req.params.id, ...b }));
+}));
+
+r.post('/customers/:id/whatsapp', ah(async (req, res) => {
+  const b = parse(z.object({ text: z.string().trim().min(2).max(700) }), req.body);
+  const c = await one('SELECT * FROM customers WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
+  if (!c) throw new HttpError(404, 'not_found');
+  const m = await one('SELECT * FROM merchants WHERE id=$1', [req.merchantId]);
+  res.json(await sendWhatsapp({ merchant: m, customers: [{ ...c, whatsapp_opt_in: true }], text: b.text }));
+}));
+
+r.get('/customers.csv', ah(async (req, res) => {
+  const rows = await q('SELECT name, phone, tier, points, stamps, rewards, visits, total_spent, last_visit_at, joined_at FROM customers WHERE merchant_id=$1 ORDER BY joined_at', [req.merchantId]);
+  const esc = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="talla-customers.csv"');
+  res.send('﻿' + ['name,phone,tier,points,stamps,rewards,visits,total_spent_omr,last_visit,joined'].concat(rows.map((r) => Object.values(r).map(esc).join(','))).join('\n'));
+}));
+
+// ---------- campaigns ----------
+const zCampaign = z.object({
+  name: z.string().trim().min(2).max(60), kind: z.enum(['multiplier', 'bonus_stamp', 'message']),
+  multiplier: z.coerce.number().min(1).max(5).default(2), bonusStamps: z.coerce.number().int().min(0).max(5).default(0),
+  audience: z.enum(['all', 'premium', 'at_risk', 'new']).default('all'), weekdays: z.array(z.number().int().min(0).max(6)).default([]),
+  startHour: z.coerce.number().int().min(0).max(23).nullable().optional(), endHour: z.coerce.number().int().min(1).max(24).nullable().optional(),
+  startsAt: z.string().optional().nullable(), endsAt: z.string().optional().nullable(),
+  message: z.string().trim().max(500).optional().nullable(), sendWallet: z.boolean().default(true), sendWhatsapp: z.boolean().default(false)
+});
+
+r.get('/campaigns', ah(async (req, res) => {
+  res.json({ campaigns: await q(`SELECT k.*,
+      (SELECT count(*)::int FROM transactions t WHERE t.campaign_id = k.id) AS uses,
+      (SELECT count(DISTINCT t.customer_id)::int FROM transactions t WHERE t.campaign_id = k.id) AS customers,
+      (SELECT coalesce(sum(t.amount_omr),0) FROM transactions t WHERE t.campaign_id = k.id) AS sales,
+      (SELECT count(*)::int FROM messages m WHERE m.campaign_id = k.id) AS messages
+    FROM campaigns k WHERE k.merchant_id = $1 ORDER BY k.created_at DESC`, [req.merchantId]) });
+}));
+r.post('/campaigns', ah(async (req, res) => {
+  const b = parse(zCampaign, req.body);
+  res.status(201).json({ campaign: await one(`INSERT INTO campaigns (id, merchant_id, name, kind, multiplier, bonus_stamps, audience, weekdays, start_hour, end_hour, starts_at, ends_at, message, send_wallet, send_whatsapp)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::timestamptz, now()),$12,$13,$14,$15) RETURNING *`,
+    [id(), req.merchantId, b.name, b.kind, b.multiplier, b.bonusStamps, b.audience, b.weekdays, b.startHour ?? null, b.endHour ?? null, b.startsAt || null, b.endsAt || null, b.message || null, b.sendWallet, b.sendWhatsapp]) });
+}));
+r.post('/campaigns/:id/status', ah(async (req, res) => {
+  const b = parse(z.object({ status: z.enum(['active', 'paused', 'ended']) }), req.body);
+  const row = await one('UPDATE campaigns SET status=$1 WHERE id=$2 AND merchant_id=$3 RETURNING *', [b.status, req.params.id, req.merchantId]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ campaign: row });
+}));
+r.post('/campaigns/:id/send', ah(async (req, res) => {
+  const k = await one('SELECT * FROM campaigns WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
+  if (!k) throw new HttpError(404, 'not_found');
+  if (!k.message) throw new HttpError(400, 'no_message', 'اكتب نص الرسالة أولاً');
+  const where = { all: 'TRUE', premium: "tier <> 'regular'", at_risk: "last_visit_at < now() - interval '30 days'", new: "joined_at > now() - interval '30 days'" }[k.audience];
+  const customers = await q(`SELECT * FROM customers WHERE merchant_id=$1 AND ${where} ORDER BY last_visit_at DESC NULLS LAST LIMIT 1000`, [req.merchantId]);
+  const m = await one('SELECT * FROM merchants WHERE id=$1', [req.merchantId]);
+  res.json(await sendWhatsapp({ merchant: m, customers, text: k.message, campaignId: k.id }));
+}));
+
+// ---------- dashboard, insights, AI ----------
+r.get('/dashboard', ah(async (req, res) => res.json(await dashboard(req.merchantId, req.query.days))));
+r.get('/insights', ah(async (req, res) => res.json({ insights: await insights(req.merchantId) })));
+r.post('/assistant', ah(async (req, res) => {
+  const b = parse(z.object({ question: z.string().trim().min(2).max(500) }), req.body);
+  const m = await one('SELECT name FROM merchants WHERE id=$1', [req.merchantId]);
+  res.json(await askAssistant(req.merchantId, b.question, m.name));
+}));
+r.get('/integrations', ah(async (req, res) => {
+  res.json({ apple: appleReady(), google: googleReady(), whatsapp: whatsappReady(), ai: Boolean(config.anthropicKey) });
+}));
+
+export default r;

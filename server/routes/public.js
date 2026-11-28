@@ -1,0 +1,83 @@
+// Customer-facing endpoints: join a program, view the live card, add to wallet.
+import { Router } from 'express';
+import { z } from 'zod';
+import rateLimit from 'express-rate-limit';
+import QRCode from 'qrcode';
+import { one, q } from '../db.js';
+import { ah, parse, HttpError, normPhone } from '../lib/util.js';
+import { getProgram, cardView, createCustomer } from '../lib/cards.js';
+import { buildApplePass, googleSaveLink, appleReady, googleReady } from '../lib/wallet.js';
+import { config } from '../env.js';
+
+const r = Router();
+const joinLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
+const base = (req) => config.publicUrl || (req.protocol + '://' + req.get('host'));
+
+const publicMerchant = (m) => ({ name: m.name, slug: m.slug, logoLetter: m.logo_letter, logoColor: m.logo_color, businessType: m.business_type });
+
+r.get('/merchant/:slug', ah(async (req, res) => {
+  const m = await one('SELECT * FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);
+  if (!m) throw new HttpError(404, 'not_found', 'هذا البرنامج غير موجود');
+  const p = await getProgram(m.id);
+  res.json({ merchant: publicMerchant(m), program: { theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
+}));
+
+r.post('/join/:slug', joinLimiter, ah(async (req, res) => {
+  const b = parse(z.object({ name: z.string().trim().min(2).max(60), phone: z.string(), birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(), whatsappOptIn: z.boolean().default(true) }), req.body);
+  const m = await one('SELECT * FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);
+  if (!m) throw new HttpError(404, 'not_found');
+  const phone = normPhone(b.phone);
+  if (!phone) throw new HttpError(400, 'bad_phone', 'اكتب رقم هاتف صحيح، مثل 9123 4567');
+  // An existing member's card is not handed to whoever types their number; the cashier can show it.
+  if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [m.id, phone])) throw new HttpError(409, 'already_member', 'أنت عضو بالفعل. اطلب من الكاشير إظهار بطاقتك برقم هاتفك.');
+  const c = await createCustomer(m.id, { name: b.name, phone, birthday: b.birthday || null, source: 'link', whatsappOptIn: b.whatsappOptIn });
+  res.status(201).json({ cardToken: c.card_token });
+}));
+
+r.get('/card/:token', ah(async (req, res) => {
+  const c = await one('SELECT * FROM customers WHERE card_token = $1', [req.params.token]);
+  if (!c) throw new HttpError(404, 'not_found', 'البطاقة غير موجودة');
+  const m = await one('SELECT * FROM merchants WHERE id = $1', [c.merchant_id]);
+  const p = await getProgram(m.id);
+  const history = await q(`SELECT type, created_at, points_delta, stamps_delta, rewards_delta, discount_omr, amount_omr FROM transactions WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 8`, [c.id]);
+  const branches = await q('SELECT name, address FROM branches WHERE merchant_id=$1 AND active', [m.id]);
+  const card = cardView(c, p);
+  delete card.phone;
+  res.json({ merchant: publicMerchant(m), card, theme: p.theme, color: p.color, history, branches, wallet: { apple: appleReady(), google: googleReady() } });
+}));
+
+r.get('/card/:token/qr.svg', ah(async (req, res) => {
+  const c = await one('SELECT code FROM customers WHERE card_token = $1', [req.params.token]);
+  if (!c) throw new HttpError(404, 'not_found');
+  res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(await QRCode.toString(c.code, { type: 'svg', margin: 1, color: { dark: '#10312F', light: '#FFFFFF' } }));
+}));
+
+r.get('/join-qr/:slug.svg', ah(async (req, res) => {
+  const m = await one('SELECT slug FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);
+  if (!m) throw new HttpError(404, 'not_found');
+  res.type('image/svg+xml').send(await QRCode.toString(base(req) + '/j/' + m.slug, { type: 'svg', margin: 1, color: { dark: '#10312F', light: '#FFFFFF' } }));
+}));
+
+async function loadForWallet(token) {
+  const c = await one('SELECT * FROM customers WHERE card_token = $1', [token]);
+  if (!c) throw new HttpError(404, 'not_found');
+  const m = await one('SELECT * FROM merchants WHERE id = $1', [c.merchant_id]);
+  const p = await getProgram(m.id);
+  const branches = await q('SELECT * FROM branches WHERE merchant_id=$1', [m.id]);
+  return { merchant: m, card: cardView(c, p), branches };
+}
+
+r.get('/wallet/apple/:token', ah(async (req, res) => {
+  if (!appleReady()) throw new HttpError(501, 'apple_not_configured', 'إضافة البطاقة إلى Apple Wallet ستتوفر قريباً. استخدم هذه الصفحة كبطاقتك الآن.');
+  const data = await loadForWallet(req.params.token);
+  const buf = await buildApplePass({ ...data, baseUrl: base(req) });
+  res.set({ 'Content-Type': 'application/vnd.apple.pkpass', 'Content-Disposition': 'attachment; filename="talla.pkpass"' }).send(buf);
+}));
+
+r.get('/wallet/google/:token', ah(async (req, res) => {
+  if (!googleReady()) throw new HttpError(501, 'google_not_configured', 'إضافة البطاقة إلى Google Wallet ستتوفر قريباً. استخدم هذه الصفحة كبطاقتك الآن.');
+  const data = await loadForWallet(req.params.token);
+  res.redirect(googleSaveLink({ ...data, baseUrl: base(req) }));
+}));
+
+export default r;
