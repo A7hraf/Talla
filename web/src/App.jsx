@@ -7,6 +7,7 @@ import { Login, Signup } from './pages/Auth.jsx';
 import ConsoleLayout from './pages/console/Layout.jsx';
 import Home from './pages/console/Home.jsx';
 import Customers from './pages/console/Customers.jsx';
+import Reviews from './pages/console/Reviews.jsx';
 import Offers from './pages/console/Offers.jsx';
 import CardStudio from './pages/console/CardStudio.jsx';
 import Team from './pages/console/Team.jsx';
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="/app" element={<RequireUser><ConsoleLayout /></RequireUser>}>
           <Route index element={<Home />} />
           <Route path="customers" element={<Customers />} />
+          <Route path="reviews" element={<Reviews />} />
           <Route path="offers" element={<Offers />} />
           <Route path="card" element={<CardStudio />} />
           <Route path="team" element={<Team />} />

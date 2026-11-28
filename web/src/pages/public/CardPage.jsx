@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../api.js';
-import { ErrorBox, Logo, Spinner, useLoad, useToast } from '../../ui.jsx';
+import { ErrorBox, Icon, Logo, Spinner, StampDots, useLoad, useToast } from '../../ui.jsx';
 import WalletPass from '../../components/WalletPass.jsx';
 import { n, omr, TX_LABEL, date } from '../../fmt.js';
 
@@ -10,42 +11,133 @@ export default function CardPage() {
   const d = useLoad(() => api.get('/api/public/card/' + token), [token]);
   if (d.error) return <div className="public"><div className="wrap"><ErrorBox text={d.error} /></div></div>;
   if (!d.data) return <Spinner />;
-  const { merchant, card, theme, color, history, wallet } = d.data;
-  const toWallet = async (kind) => {
+  const { merchant, card, theme, color, history, wallet, feedbackAsk, referral, birthdayStamps } = d.data;
+  const toWallet = (kind) => {
     if (!wallet[kind]) { toast('إضافة البطاقة إلى ' + (kind === 'apple' ? 'Apple Wallet' : 'Google Wallet') + ' ستتوفر قريباً. احفظ هذه الصفحة في الشاشة الرئيسية الآن.'); return; }
     window.location.href = '/api/public/wallet/' + kind + '/' + token;
   };
   const remaining = card.stampsRequired - card.stamps;
   return (
     <div className="public">
+      {card.rewards > 0 && <Confetti />}
       <div className="wrap">
         <div className="center"><WalletPass merchant={merchant} theme={theme} color={color} card={card} width={380} qrSrc={'/api/public/card/' + token + '/qr.svg'} /></div>
-        <div className="grid-2">
+        <div className="grid-2 keep2">
           <button className="btn btn-primary" onClick={() => toWallet('apple')}>أضف إلى Apple Wallet</button>
           <button className="btn btn-soft" onClick={() => toWallet('google')}>أضف إلى Google Wallet</button>
         </div>
-        <section className={'tile ' + (card.rewards ? 'tile-butter' : 'tile-mint')} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+
+        {feedbackAsk && <Rate token={token} ask={feedbackAsk} merchantName={merchant.name} onDone={d.reload} />}
+
+        <section className={'tile ' + (card.rewards ? 'tile-butter reward-glow' : 'tile-mint')} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {card.rewards > 0 ? (
-            <><h2>{card.rewardText} جاهزة!</h2><p>أظهر هذه البطاقة للكاشير في زيارتك القادمة.</p></>
+            <><span className="chip chip-sun" style={{ alignSelf: 'flex-start' }}><Icon name="gift" size={14} />مبروك!</span><h2>{card.rewardText}{card.rewards > 1 ? ' ×' + card.rewards : ''} جاهزة لك</h2><p>أظهر هذه البطاقة للكاشير في زيارتك القادمة.</p></>
           ) : (
-            <><h2>باقي {remaining} {remaining === 1 ? 'طلّة' : 'طلّات'}</h2><p style={{ color: 'var(--ink-2)' }}>وتحصل على {card.rewardText}. أظهر رمز QR للكاشير في كل زيارة.</p></>
+            <><h2>باقي {remaining} {remaining === 1 ? 'طلّة' : remaining <= 10 ? 'طلّات' : 'طلّة'}</h2><p style={{ color: 'var(--ink-2)' }}>وتحصل على {card.rewardText}. أظهر رمز QR للكاشير في كل زيارة.</p></>
           )}
+          <StampDots filled={card.rewards ? card.stampsRequired : card.stamps} total={card.stampsRequired} />
           <div className="row num" style={{ gap: 20, marginTop: 8, flexWrap: 'wrap' }}>
-            <div><div className="display" style={{ fontWeight: 800, fontSize: 24, whiteSpace: 'nowrap' }}>{n(card.points)}</div><div className="hint">نقطة · {omr(card.pointsValueOmr)}</div></div>
-            <div><div className="display" style={{ fontWeight: 800, fontSize: 24, whiteSpace: 'nowrap' }}>{card.tierName}</div><div className="hint">فئتك</div></div>
-            {card.cashback > 0 && <div><div className="display" style={{ fontWeight: 800, fontSize: 24, whiteSpace: 'nowrap' }}>{omr(card.cashback)}</div><div className="hint">كاش باك</div></div>}
+            <Stat v={n(card.points)} l={'نقطة · ' + omr(card.pointsValueOmr)} />
+            <Stat v={card.tierName} l="فئتك" />
+            {card.cashback > 0 && <Stat v={omr(card.cashback)} l="كاش باك" />}
           </div>
-          {card.nextTier && <p className="hint num" style={{ marginTop: 6 }}>باقي {n(card.nextTier.remaining)} نقطة للوصول إلى {card.nextTier.name}، وتكسب نقاطاً أكثر على كل فاتورة.</p>}
+          {card.nextTier && <Progress card={card} />}
         </section>
+
+        {referral && referral.stamps > 0 && <Invite referral={referral} merchantName={merchant.name} />}
+
+        {birthdayStamps > 0 && !card.birthday && (
+          <p className="hint row" style={{ gap: 8, justifyContent: 'center' }}><Icon name="cake" size={16} />أخبر الكاشير بتاريخ ميلادك لتحصل على {birthdayStamps} أختام هدية كل سنة.</p>
+        )}
+
         <section className="tile">
           <h3 style={{ marginBottom: 6 }}>زياراتك</h3>
           <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {history.map((t, i) => <li key={i} className="row num" style={{ justifyContent: 'space-between', padding: '9px 0', borderTop: '1px solid #EDF2F1' }}><span>{TX_LABEL[t.type]}{t.amount_omr ? ' · ' + omr(t.amount_omr) : ''}</span><span className="hint">{date(t.created_at)}</span></li>)}
+            {history.map((t, i) => <li key={i} className="row num" style={{ justifyContent: 'space-between', padding: '9px 0', borderTop: '1px solid #EDF2F1' }}><span>{TX_LABEL[t.type] || t.type}{t.amount_omr ? ' · ' + omr(t.amount_omr) : ''}</span><span className="hint">{date(t.created_at)}</span></li>)}
           </ol>
         </section>
         <p className="hint" style={{ textAlign: 'center' }}>نصيحة: من قائمة المتصفح اختر «إضافة إلى الشاشة الرئيسية» لتكون بطاقتك دائماً قريبة.</p>
         <div className="row hint" style={{ justifyContent: 'center', gap: 8 }}><Logo size={22} />مدعوم من طلّة</div>
       </div>
+    </div>
+  );
+}
+
+const Stat = ({ v, l }) => <div><div className="display" style={{ fontWeight: 800, fontSize: 24, whiteSpace: 'nowrap' }}>{v}</div><div className="hint">{l}</div></div>;
+
+function Progress({ card }) {
+  const pct = Math.max(4, Math.min(100, Math.round((card.lifetimePoints / card.nextTier.minPoints) * 100)));
+  return (
+    <div style={{ marginTop: 6 }}>
+      <div className="row hint num" style={{ justifyContent: 'space-between' }}><span>باقي {n(card.nextTier.remaining)} نقطة لـ {card.nextTier.name}</span><span>{pct}%</span></div>
+      <div style={{ height: 10, borderRadius: 5, background: 'rgba(255,255,255,.7)', marginTop: 6, overflow: 'hidden' }}><div style={{ width: pct + '%', height: '100%', borderRadius: 5, background: 'linear-gradient(90deg, var(--saffron), var(--teal))' }} /></div>
+    </div>
+  );
+}
+
+const LABELS = ['', 'سيئة', 'مقبولة', 'جيدة', 'رائعة', 'ممتازة'];
+
+function Rate({ token, ask, merchantName, onDone }) {
+  const toast = useToast();
+  const [stars, setStars] = useState(0);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try { await api.post('/api/public/card/' + token + '/feedback', { transactionId: ask.transactionId, rating: stars, comment: comment.trim() || null }); setSent(true); setTimeout(onDone, 2200); } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
+  };
+  if (sent) return <section className="tile tile-mint pop" role="status"><h3>شكراً لك!</h3><p className="muted">رأيك يصل لـ {merchantName} مباشرة.</p></section>;
+  return (
+    <section className="tile" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h3>كيف كانت زيارتك{ask.branchName ? ' في ' + ask.branchName : ''}؟</h3>
+      <div className="row" role="radiogroup" aria-label="التقييم" style={{ gap: 4, justifyContent: 'flex-start' }}>
+        {[1, 2, 3, 4, 5].map((v) => (
+          <button key={v} role="radio" aria-checked={stars === v} aria-label={v + ' من 5'} className={'star' + (stars >= v ? ' on' : '')} onClick={() => setStars(v)}><Icon name="star" size={36} stroke={1.6} /></button>
+        ))}
+        {stars > 0 && <span className="hint" style={{ marginInlineStart: 8 }}>{LABELS[stars]}</span>}
+      </div>
+      {stars > 0 && <>
+        <label htmlFor="fc" className="sr">تعليقك</label>
+        <textarea id="fc" className="input" rows={2} maxLength={400} placeholder={stars <= 3 ? 'ما الذي يمكن أن نحسّنه؟' : 'ما الذي أعجبك؟ (اختياري)'} value={comment} onChange={(e) => setComment(e.target.value)} style={{ height: 'auto', padding: 12 }} />
+        <button className="btn btn-primary" disabled={busy} onClick={send}>أرسل التقييم</button>
+      </>}
+    </section>
+  );
+}
+
+function Invite({ referral, merchantName }) {
+  const toast = useToast();
+  const gift = referral.stamps === 1 ? 'ختم' : referral.stamps + ' أختام';
+  const text = 'جرّب ' + merchantName + '! انضم لبطاقة الولاء من هذا الرابط ونحصل كلنا على ' + gift + ' هدية: ' + referral.link;
+  const share = async () => {
+    if (navigator.share) { try { await navigator.share({ title: merchantName, text }); return; } catch { /* closed */ } }
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  };
+  const copy = async () => { try { await navigator.clipboard.writeText(referral.link); toast('نُسخ الرابط'); } catch { toast(referral.link); } };
+  return (
+    <section className="tile tile-blush" style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 170 }}>
+      <h3 style={{ maxWidth: 230 }}>ادعُ صديقاً واكسبا معاً</h3>
+      <p style={{ color: '#5A231C', maxWidth: 240 }}>{gift} لك ولصديقك بعد أول زيارة له.{referral.paid > 0 ? ' كسبت من ' + referral.paid + ' أصدقاء حتى الآن.' : ''}</p>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <button className="btn btn-primary btn-sm" onClick={share}><Icon name="wa" size={16} />أرسل الدعوة</button>
+        <button className="btn btn-ghost btn-sm" onClick={copy}><Icon name="copy" size={16} />انسخ الرابط</button>
+      </div>
+      <img className="tile-3d" src="/img/members.png" alt="" style={{ left: 12, top: 12, width: 82 }} />
+    </section>
+  );
+}
+
+function Confetti() {
+  const [on, setOn] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setOn(false), 4200); return () => clearTimeout(t); }, []);
+  if (!on || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return null;
+  const cols = ['#FFB627', '#0E7C7B', '#FF6B5B', '#CFEDE8', '#FFE6A8'];
+  return (
+    <div className="confetti" aria-hidden="true">
+      {Array.from({ length: 44 }, (_, i) => (
+        <i key={i} style={{ left: ((i * 37) % 100) + '%', background: cols[i % 5], animationDelay: ((i * 53) % 900) / 1000 + 's', animationDuration: 2.2 + ((i * 29) % 14) / 10 + 's', transform: 'rotate(' + i * 33 + 'deg)' }} />
+      ))}
     </div>
   );
 }

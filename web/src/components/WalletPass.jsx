@@ -1,8 +1,9 @@
 import { MerchantBadge } from '../ui.jsx';
 import { n } from '../fmt.js';
 
-const BG = { 'house-teal': '#0A4F4E', 'house-coral': '#4A2222', 'house-blue': '#162B47', cups: '#0A4F4E', car: '#123B52', cake: '#7A3A3A' };
-const LAB = { 'house-teal': '#9FD6CF', 'house-coral': '#F5B5AA', 'house-blue': '#A9C6EC', cups: '#9FD6CF', car: '#A9D3EA', cake: '#F5C3BA' };
+const BG = { 'house-teal': '#0A4F4E', 'house-coral': '#4A2222', 'house-blue': '#162B47', cups: '#0A4F4E', car: '#123B52', cake: '#7A3A3A', perfume: '#4B2A1F', burger: '#7A2E22', juice: '#1F5130', garden: '#7A2F4A', gym: '#1D2E40' };
+const LAB = { 'house-teal': '#9FD6CF', 'house-coral': '#F5B5AA', 'house-blue': '#A9C6EC', cups: '#9FD6CF', car: '#A9D3EA', cake: '#F5C3BA', perfume: '#F2C9A0', burger: '#FFC2A8', juice: '#BFE6B3', garden: '#FFC4D4', gym: '#A9C6EC' };
+export const PASS_BG = BG;
 
 export function stripFolder(theme, color) { return theme === 'house' ? 'house-' + (color || 'teal') : theme; }
 export function stripSrc(theme, color, idx) { return '/strips/' + stripFolder(theme, color) + '/' + idx + '.jpg'; }

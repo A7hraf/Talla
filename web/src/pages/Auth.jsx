@@ -47,7 +47,7 @@ export function Login() {
   );
 }
 
-const TYPES = [['cafe', 'مقهى'], ['bakery', 'حلويات ومخابز'], ['carwash', 'غسيل سيارات'], ['restaurant', 'مطعم'], ['salon', 'صالون'], ['other', 'نشاط آخر']];
+const TYPES = [['cafe', 'مقهى'], ['restaurant', 'مطعم'], ['bakery', 'حلويات ومخابز'], ['juice', 'عصائر'], ['perfume', 'عطور وبخور'], ['salon', 'صالون'], ['florist', 'ورد وهدايا'], ['gym', 'نادي رياضي'], ['carwash', 'غسيل سيارات'], ['other', 'نشاط آخر']];
 
 export function Signup() {
   const { refresh } = useSession();

@@ -2,10 +2,10 @@ import { one, q, tx, id, token, shortCode } from '../db.js';
 import { HttpError } from './util.js';
 import {
   sortedTiers, tierFor, nextTier, stampsRequired, pointsValue, stripIndex,
-  computeVisit, computePointsRedeem, computeCashbackRedeem, bestCampaign, DEFAULT_TIERS
+  computeVisit, computePointsRedeem, computeCashbackRedeem, bestCampaign, DEFAULT_TIERS, addStamps, birthdayDue
 } from './loyalty.js';
 
-export const THEMES = ['house', 'cups', 'car', 'cake'];
+export const THEMES = ['house', 'cups', 'car', 'cake', 'perfume', 'burger', 'juice', 'garden', 'gym'];
 export const COLORS = ['teal', 'coral', 'blue'];
 
 export async function getProgram(merchantId, c = { one }) {
@@ -32,6 +32,7 @@ export function cardView(c, program) {
     points: c.points, lifetimePoints: c.lifetime_points, pointsValueOmr: pointsValue(program, c.points),
     stamps: c.stamps, stampsRequired: required, rewards: c.rewards, rewardText: program.reward_text,
     cashback: Number(c.cashback), visits: c.visits, totalSpent: Number(c.total_spent),
+    referralCode: c.referral_code,
     lastVisitAt: c.last_visit_at, joinedAt: c.joined_at, birthday: c.birthday, whatsappOptIn: c.whatsapp_opt_in,
     nextTier: nt ? { key: nt.tier.key, name: nt.tier.name, remaining: nt.remaining, minPoints: nt.tier.minPoints } : null,
     strip: stripUrl(program, stripIndex(c.stamps, required, c.rewards)),
@@ -39,20 +40,24 @@ export function cardView(c, program) {
   };
 }
 
-export async function createCustomer(merchantId, { name, phone, birthday = null, source = 'link', whatsappOptIn = true }, c) {
+export async function createCustomer(merchantId, { name, phone, birthday = null, source = 'link', whatsappOptIn = true, ref = null }, c) {
   const run = async (cx) => {
     const program = await getProgram(merchantId, cx);
+    const referrer = ref ? await cx.one('SELECT id FROM customers WHERE merchant_id = $1 AND referral_code = $2', [merchantId, String(ref).toUpperCase()]) : null;
+    const bonus = referrer ? program.referral_stamps : 0;
+    const start = addStamps(program, 'regular', 0, program.welcome_stamps + bonus);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = shortCode();
-      const clash = await cx.one('SELECT 1 FROM customers WHERE merchant_id = $1 AND code = $2', [merchantId, code]);
+      const refCode = shortCode() + shortCode().slice(0, 2);
+      const clash = await cx.one('SELECT 1 FROM customers WHERE merchant_id = $1 AND (code = $2 OR referral_code = $3)', [merchantId, code, refCode]);
       if (clash) continue;
       const row = await cx.one(
-        `INSERT INTO customers (id, merchant_id, name, phone, birthday, stamps, card_token, code, source, whatsapp_opt_in)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-        [id(), merchantId, name, phone, birthday, program.welcome_stamps, token(), code, source, whatsappOptIn]
+        `INSERT INTO customers (id, merchant_id, name, phone, birthday, stamps, rewards, card_token, code, source, whatsapp_opt_in, referral_code, referred_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        [id(), merchantId, name, phone, birthday, start.stamps, start.rewards, token(), code, referrer ? 'referral' : source, whatsappOptIn, refCode, referrer ? referrer.id : null]
       );
       await cx.q(`INSERT INTO transactions (id, merchant_id, customer_id, type, stamps_delta, note) VALUES ($1,$2,$3,'join',$4,$5)`,
-        [id(), merchantId, row.id, program.welcome_stamps, source]);
+        [id(), merchantId, row.id, program.welcome_stamps + bonus, referrer ? 'referral' : source]);
       return row;
     }
     throw new HttpError(500, 'code_generation_failed');
@@ -94,11 +99,34 @@ export async function recordVisit(merchantId, { customerId, amountOmr = 0, branc
       [id(), merchantId, cust.id, branchId, staffId, r.campaignId, amountOmr > 0 ? 'purchase' : 'visit', amountOmr > 0 ? amountOmr : null,
         r.pointsDelta, r.stampsDelta, r.rewardsDelta, r.cashbackDelta, note, flagged, now]
     );
+    const extras = { birthdayStamps: 0, referrerName: null };
+    let finalRow = updated;
+    // Birthday gift: once a year, on a visit within a week of the birthday.
+    if (program.birthday_stamps > 0 && birthdayDue(cust.birthday, cust.birthday_year, now)) {
+      const b = addStamps(program, r.tierAfter, finalRow.stamps, program.birthday_stamps);
+      finalRow = await c.one('UPDATE customers SET stamps=$1, rewards=rewards+$2, birthday_year=$3 WHERE id=$4 RETURNING *',
+        [b.stamps, b.rewards, new Date(now.getTime() + 4 * 3600 * 1000).getUTCFullYear(), cust.id]);
+      await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, stamps_delta, rewards_delta, created_at) VALUES ($1,$2,$3,$4,$5,'birthday_gift',$6,$7,$8)`,
+        [id(), merchantId, cust.id, branchId, staffId, program.birthday_stamps, b.rewards, now]);
+      extras.birthdayStamps = program.birthday_stamps;
+    }
+    // Refer-a-friend: the friend who invited this customer is rewarded on this customer's first visit.
+    if (cust.referred_by && !cust.referral_paid && cust.visits === 0 && program.referral_stamps > 0 && !flagged) {
+      const ref = await c.one('SELECT * FROM customers WHERE id = $1 FOR UPDATE', [cust.referred_by]);
+      if (ref) {
+        const b = addStamps(program, ref.tier, ref.stamps, program.referral_stamps);
+        await c.q('UPDATE customers SET stamps=$1, rewards=rewards+$2 WHERE id=$3', [b.stamps, b.rewards, ref.id]);
+        await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, type, stamps_delta, rewards_delta, note, created_at) VALUES ($1,$2,$3,$4,'referral_bonus',$5,$6,$7,$8)`,
+          [id(), merchantId, ref.id, branchId, program.referral_stamps, b.rewards, cust.name, now]);
+        extras.referrerName = ref.name;
+      }
+      finalRow = await c.one('UPDATE customers SET referral_paid = true WHERE id = $1 RETURNING *', [cust.id]);
+    }
     if (r.tierChanged) {
       await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, type, note, created_at) VALUES ($1,$2,$3,$4,'tier_up',$5,$6)`,
         [id(), merchantId, cust.id, branchId, r.tierBefore + '>' + r.tierAfter, now]);
     }
-    return { result: { ...r, campaignName: camp ? camp.name : null, flagged }, card: cardView(updated, program) };
+    return { result: { ...r, ...extras, campaignName: camp ? camp.name : null, flagged }, card: cardView(finalRow, program) };
   });
 }
 

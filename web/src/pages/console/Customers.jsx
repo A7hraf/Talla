@@ -15,7 +15,7 @@ export default function Customers() {
   const seg = sp.get('segment') || 'all';
   const sort = sp.get('sort') || 'last';
   const page = Number(sp.get('page') || 1);
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(() => sp.get('open'));
   const [adding, setAdding] = useState(false);
   useEffect(() => { const t = setTimeout(() => setDebounced(term), 250); return () => clearTimeout(t); }, [term]);
   const list = useLoad(() => api.get(`/api/console/customers?segment=${seg}&sort=${sort}&page=${page}&q=${encodeURIComponent(debounced)}`), [seg, sort, page, debounced]);

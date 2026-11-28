@@ -40,8 +40,15 @@ export async function dashboard(merchantId, days = 30) {
   const tiers = sortedTiers(prog.tiers).map((t) => ({ key: t.key, name: t.name, minPoints: t.minPoints, n: (tierCounts.find((x) => x.tier === t.key) || {}).n || 0 }));
   const today = await one(`SELECT count(*) FILTER (WHERE ${VISIT})::int AS visits, count(DISTINCT customer_id) FILTER (WHERE type='join')::int AS joins
     FROM transactions t WHERE merchant_id = $1 AND (created_at AT TIME ZONE ${TZ})::date = (now() AT TIME ZONE ${TZ})::date`, [merchantId]);
+  const rating = await one(`SELECT count(*)::int AS n, coalesce(round(avg(rating)::numeric, 1), 0)::float AS avg,
+      count(*) FILTER (WHERE rating <= 2)::int AS low FROM feedback WHERE merchant_id = $1 AND created_at > now() - make_interval(days => $2::int)`, [merchantId, d]);
+  const recentFeedback = await q(`SELECT f.rating, f.comment, f.created_at, c.name AS customer, b.name AS branch FROM feedback f JOIN customers c ON c.id = f.customer_id
+    LEFT JOIN branches b ON b.id = f.branch_id WHERE f.merchant_id = $1 AND f.comment IS NOT NULL ORDER BY f.created_at DESC LIMIT 3`, [merchantId]);
+  const referrals = await one(`SELECT count(*) FILTER (WHERE referred_by IS NOT NULL)::int AS joined, count(*) FILTER (WHERE referred_by IS NOT NULL AND referral_paid)::int AS converted
+    FROM customers WHERE merchant_id = $1 AND joined_at > now() - make_interval(days => $2::int)`, [merchantId, d]);
   const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : null);
   return {
+    rating: { ...rating, recent: recentFeedback }, referrals,
     days: d, today,
     kpis: {
       members: members.total, newMembers: cur.joins, newMembersDelta: pct(cur.joins, prev.joins),
@@ -105,6 +112,9 @@ export async function insights(merchantId) {
   for (const f of flagged) out.push({ kind: 'fraud', tone: 'alert', title: 'أختام يدوية كثيرة من ' + f.name, body: f.n + ' أختام بدون فاتورة خلال ساعة' + (f.branch ? ' في ' + f.branch : '') + '. راجع السجل.', action: { type: 'team' } });
   const bday = await one(`SELECT count(*)::int AS n FROM customers WHERE merchant_id=$1 AND birthday IS NOT NULL AND to_char(birthday,'MM') = to_char(now() AT TIME ZONE 'Asia/Muscat','MM')`, [merchantId]);
   if (bday.n > 0) out.push({ kind: 'birthday', tone: 'good', title: bday.n + ' عملاء عيد ميلادهم هذا الشهر', body: 'هدية صغيرة في يوم ميلادهم تبني ولاءً طويلاً.', action: { type: 'message', audience: 'birthday' } });
+  const low = await q(`SELECT f.rating, f.comment, c.name, b.name AS branch FROM feedback f JOIN customers c ON c.id = f.customer_id LEFT JOIN branches b ON b.id = f.branch_id
+    WHERE f.merchant_id = $1 AND f.rating <= 2 AND f.created_at > now() - interval '7 days' ORDER BY f.created_at DESC LIMIT 2`, [merchantId]);
+  for (const f of low) out.unshift({ kind: 'low_rating', tone: 'alert', title: 'تقييم ' + f.rating + ' من 5 من ' + f.name, body: (f.comment ? '«' + f.comment + '»' : 'بدون تعليق') + (f.branch ? ' · ' + f.branch : '') + '. تواصل معه قبل أن يخسره المحل.', action: { type: 'reviews' } });
   return out;
 }
 

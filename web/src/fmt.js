@@ -23,7 +23,7 @@ export const daysSince = (v) => (v ? Math.floor((Date.now() - new Date(v).getTim
 
 export const TX_LABEL = {
   join: 'انضم للبرنامج', visit: 'ختم زيارة', purchase: 'زيارة وفاتورة', reward_redeem: 'استبدال مكافأة',
-  points_redeem: 'استبدال نقاط', cashback_redeem: 'استخدام كاش باك', adjust: 'تعديل يدوي', tier_up: 'ترقية فئة'
+  points_redeem: 'استبدال نقاط', cashback_redeem: 'استخدام كاش باك', adjust: 'تعديل يدوي', tier_up: 'ترقية فئة', referral_bonus: 'هدية دعوة صديق', birthday_gift: 'هدية عيد الميلاد'
 };
 
 export const TIER_CHIP = { regular: 'chip', premium: 'chip chip-sun', vip: 'chip chip-violet' };

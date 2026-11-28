@@ -12,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, '..', 'assets', 'wallet');
 const PUBLIC = path.join(here, '..', '..', 'web', 'public');
 
-const PASS_BG = { 'house-teal': [10, 79, 78], 'house-coral': [74, 34, 34], 'house-blue': [22, 43, 71], cups: [10, 79, 78], car: [18, 59, 82], cake: [122, 58, 58] };
+const PASS_BG = { 'house-teal': [10, 79, 78], 'house-coral': [74, 34, 34], 'house-blue': [22, 43, 71], cups: [10, 79, 78], car: [18, 59, 82], cake: [122, 58, 58], perfume: [75, 42, 31], burger: [122, 46, 34], juice: [31, 81, 48], garden: [122, 47, 74], gym: [29, 46, 64] };
 
 export const appleReady = () => Boolean(config.apple.passTypeId && config.apple.teamId && config.apple.certPem && config.apple.keyPem && config.apple.wwdrPem);
 export const googleReady = () => Boolean(config.google.issuerId && config.google.serviceAccountJson);

@@ -10,13 +10,14 @@ import bcrypt from 'bcryptjs';
 const r = Router();
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
-const THEME_BY_TYPE = { cafe: 'cups', carwash: 'car', bakery: 'cake', restaurant: 'house', salon: 'house', other: 'house' };
-const REWARD_BY_TYPE = { cafe: 'مشروب مجاني', carwash: 'غسلة مجانية', bakery: 'قطعة مجانية', restaurant: 'طبق مجاني', salon: 'خدمة مجانية', other: 'هدية مجانية' };
+const THEME_BY_TYPE = { cafe: 'cups', carwash: 'car', bakery: 'cake', restaurant: 'burger', salon: 'garden', florist: 'garden', perfume: 'perfume', juice: 'juice', gym: 'gym', other: 'house' };
+const REWARD_BY_TYPE = { cafe: 'مشروب مجاني', carwash: 'غسلة مجانية', bakery: 'قطعة مجانية', restaurant: 'وجبة مجانية', salon: 'خدمة مجانية', florist: 'باقة صغيرة مجانية', perfume: 'عطر هدية', juice: 'عصير مجاني', gym: 'حصة مجانية', other: 'هدية مجانية' };
+export const BUSINESS_TYPES = Object.keys(THEME_BY_TYPE);
 
 r.post('/signup', limiter, ah(async (req, res) => {
   const b = parse(z.object({
     businessName: z.string().trim().min(2).max(60),
-    businessType: z.enum(['cafe', 'carwash', 'bakery', 'restaurant', 'salon', 'other']).default('cafe'),
+    businessType: z.enum(BUSINESS_TYPES).default('cafe'),
     name: z.string().trim().min(2).max(60),
     email: z.string().trim().toLowerCase().email(),
     password: z.string().min(8).max(100),

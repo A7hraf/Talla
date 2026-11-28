@@ -6,7 +6,7 @@ Loyalty cards for shops in Oman: stamps, points, tiers, cashback and offers on o
 
 | Part | Path | Who uses it |
 |---|---|---|
-| Owner console | `/app` | Shop owner: dashboard, customers, offers, card design, branches & staff, settings |
+| Owner console | `/app` | Shop owner: dashboard, customers, reviews, offers, card design, branches & staff, settings |
 | Cashier screen | `/staff` | Staff sign in with shop code + PIN, scan the customer QR, record visits, redeem |
 | Join page | `/j/:slug` | Customer scans the counter QR and gets a card |
 | Card page | `/c/:token` | The customer's live card (QR, stamps, points, history, wallet buttons) |
@@ -18,6 +18,9 @@ Loyalty cards for shops in Oman: stamps, points, tiers, cashback and offers on o
 - **Tiers**: Regular → Premium (500 pts, ×1.5) → VIP (2000 pts, ×2). Upgrades happen on the same card, and higher tiers need fewer stamps.
 - **Cashback**: optional percentage of each bill.
 - **Offers**: points multipliers, bonus stamps or messages, targeted by audience (all, premium, at-risk, new), weekdays and hours (Muscat time).
+- **Refer a friend**: each card has an invite link; the friend gets bonus stamps on joining and the inviter gets theirs after the friend's first visit.
+- **Birthday gift**: bonus stamps on a visit within a week of the birthday, once a year.
+- **Visit ratings**: the card asks for 1–5 stars after a visit; low ratings show as alerts on the dashboard and on the Reviews page.
 - **Fraud alert**: bursts of manual stamps without a bill are flagged for review.
 - **Near-shop alert**: branch locations and text are written into the Apple pass.
 
@@ -51,3 +54,7 @@ The `Dockerfile` builds the web app and runs `npm start`, which migrates, seeds 
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | AI assistant (otherwise rule-based suggestions) |
 
 Until wallet keys are added, customers use the live web card at `/c/:token`.
+
+## Card themes
+
+Nine 3D card stories, each with 11 pictures (`web/public/strips/<theme>/0..10.jpg`, 10 = reward): house (3 colours), cups, burger, juice, cake, perfume, garden, gym, car. New shops get a theme from their business type.

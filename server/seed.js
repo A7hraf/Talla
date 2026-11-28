@@ -18,8 +18,8 @@ const LAST = ['البلوشي', 'الهنائي', 'الريامي', 'الكند�
 
 async function main() {
   const existing = await one('SELECT count(*)::int AS n FROM merchants');
-  if (ifEmpty && existing.n > 0) { console.log('seed: database not empty, skipping'); return; }
   if (ifEmpty && process.env.NODE_ENV === 'production' && process.env.SEED_DEMO !== 'true') { console.log('seed: SEED_DEMO is not true, skipping'); return; }
+  if (ifEmpty && existing.n > 0) { await seedGrowth(); console.log('seed: database not empty, skipping'); return; }
 
   const mid = id();
   await q("INSERT INTO merchants (id, name, slug, business_type, logo_letter, logo_color, phone) VALUES ($1,'مقهى الواحة','alwaha','cafe','و','#FF6B5B','+96891234567')", [mid]);
@@ -93,7 +93,44 @@ async function main() {
   }
   await q("UPDATE transactions SET flagged = true WHERE staff_id = $1 AND created_at > now() - interval '60 minutes' AND amount_omr IS NULL", [yousef.id]);
   const n = await one('SELECT count(*)::int AS c FROM transactions WHERE merchant_id=$1', [mid]);
+  await seedGrowth();
   console.log(`seed: created demo merchant (alwaha) with ${N} members and ${n.c} transactions. Login demo@talla.om`);
+}
+
+const GOOD = ['القهوة ممتازة والخدمة سريعة', 'أفضل كرك في مسقط', 'الموظفين محترمين جداً', 'المكان نظيف ومريح', 'أحب بطاقة الطلّات، فكرة حلوة', 'سالم دائماً مبتسم'];
+const MID = ['الانتظار كان طويل شوي', 'جيد بس الأسعار ارتفعت'];
+const BAD = ['الطلب وصل بارد وتأخر كثير', 'ما سجّلوا لي الختم، اضطريت أطلب مرتين'];
+
+/** Ratings, referrals and birthdays for the demo shop; added once, also to an existing demo database. */
+async function seedGrowth() {
+  const m = await one("SELECT id FROM merchants WHERE slug = 'alwaha'");
+  if (!m) return;
+  const has = await one('SELECT count(*)::int AS n FROM feedback WHERE merchant_id = $1', [m.id]);
+  if (has.n > 0) return;
+  const visits = await q(`SELECT DISTINCT ON (customer_id) id, customer_id, branch_id, staff_id, created_at FROM transactions
+    WHERE merchant_id = $1 AND type IN ('visit','purchase') AND created_at > now() - interval '30 days' AND NOT flagged ORDER BY customer_id, created_at DESC`, [m.id]);
+  let k = 0;
+  for (const v of visits) {
+    if (rnd() > 0.45) continue;
+    const x = rnd();
+    const rating = x < 0.62 ? 5 : x < 0.85 ? 4 : x < 0.94 ? 3 : x < 0.97 ? 2 : 1;
+    const comment = rnd() < 0.4 ? (rating >= 4 ? pick(GOOD) : rating === 3 ? pick(MID) : pick(BAD)) : null;
+    await q('INSERT INTO feedback (id, merchant_id, customer_id, transaction_id, branch_id, staff_id, rating, comment, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [id(), m.id, v.customer_id, v.id, v.branch_id, v.staff_id, rating, comment, new Date(new Date(v.created_at).getTime() + 3600000)]);
+    k++;
+  }
+  // One recent unhappy guest so the alert shows on the dashboard.
+  const last = visits.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+  if (last) await q("UPDATE feedback SET rating = 2, comment = $2, created_at = now() - interval '5 hours' WHERE transaction_id = $1", [last.id, BAD[0]]);
+  // Referrals: some recent members were invited by regulars.
+  const recent = await q("SELECT id FROM customers WHERE merchant_id = $1 AND joined_at > now() - interval '30 days' ORDER BY joined_at", [m.id]);
+  const regulars = await q('SELECT id FROM customers WHERE merchant_id = $1 ORDER BY visits DESC LIMIT 15', [m.id]);
+  for (let i = 0; i < recent.length; i++) {
+    if (rnd() > 0.4) continue;
+    await q('UPDATE customers SET referred_by = $1, referral_paid = visits > 0, source = $3 WHERE id = $2', [pick(regulars).id, recent[i].id, 'referral']);
+  }
+  await q(`UPDATE customers SET birthday = (date '1990-01-01' + ((random() * 12000)::int)) WHERE merchant_id = $1 AND birthday IS NULL AND random() < 0.5`, [m.id]);
+  console.log('seed: added ' + k + ' ratings, referrals and birthdays to the demo shop');
 }
 
 main().then(() => pool.end()).catch((e) => { console.error(e); process.exit(1); });

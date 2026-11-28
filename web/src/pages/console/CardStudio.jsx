@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useConsole } from './Layout.jsx';
-import { Field, Spinner, useToast } from '../../ui.jsx';
+import { Field, Icon, Spinner, Switch, useToast } from '../../ui.jsx';
+import { THEMES } from '../../themes.js';
 import WalletPass, { stripSrc } from '../../components/WalletPass.jsx';
 
-const THEMES = [['house', 'بيت الطلّات', 'نوافذ تنفتح، والباب في الأخير'], ['cups', 'رفّ الأكواب', 'للمقاهي'], ['car', 'سيارة تلمع', 'لغسيل السيارات'], ['cake', 'كعكة تكبر', 'للحلويات والمخابز']];
 const COLORS = [['teal', 'فيروزي', '#0E7C7B'], ['coral', 'مرجاني', '#E0533F'], ['blue', 'أزرق عُماني', '#2E6FB8']];
 
 export default function CardStudio() {
@@ -13,11 +13,20 @@ export default function CardStudio() {
   const [p, setP] = useState(null);
   const [preview, setPreview] = useState(7);
   const [saving, setSaving] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing || !p) return undefined;
+    setPreview(0);
+    let i = 0;
+    const t = setInterval(() => { i += 1; setPreview(i); if (i >= p.stampsRequired) { clearInterval(t); setPlaying(false); } }, 520);
+    return () => clearInterval(t);
+  }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (program) setP({
       theme: program.theme, color: program.color, stampsRequired: program.stamps_required, rewardText: program.reward_text,
       pointsPerOmr: program.points_per_omr, redeemPoints: program.redeem_points, redeemValue: Number(program.redeem_value),
-      cashbackPct: Number(program.cashback_pct), welcomeStamps: program.welcome_stamps, tiers: program.tiers
+      cashbackPct: Number(program.cashback_pct), welcomeStamps: program.welcome_stamps, tiers: program.tiers,
+      referralStamps: program.referral_stamps ?? 1, birthdayStamps: program.birthday_stamps ?? 2, feedbackEnabled: program.feedback_enabled ?? true
     });
   }, [program]);
   if (!p || !merchant) return <Spinner />;
@@ -43,14 +52,15 @@ export default function CardStudio() {
           <div>
             <h2>قصة البطاقة</h2>
             <p className="muted" style={{ marginBottom: 12 }}>كل زيارة تقدّم القصة خطوة، وآخر خطوة هي المكافأة.</p>
-            <div className="grid-2">
-              {THEMES.map(([id, label, sub]) => (
-                <button key={id} onClick={() => set('theme', id)} aria-pressed={p.theme === id} style={{ textAlign: 'right', padding: 8, borderRadius: 18, background: '#fff', border: p.theme === id ? '3px solid var(--teal)' : '1.5px solid var(--line)', boxShadow: p.theme === id ? '0 4px 0 var(--teal-d)' : 'none' }}>
-                  <img src={stripSrc(id, p.color, 10)} alt="" style={{ width: '100%', aspectRatio: '1125/369', objectFit: 'cover', borderRadius: 12, display: 'block' }} />
-                  <span className="row" style={{ justifyContent: 'space-between', marginTop: 8, padding: '0 4px' }}><b>{label}</b><span className="hint">{sub}</span></span>
+            <div className="theme-grid">
+              {THEMES.map((t) => (
+                <button key={t.id} className="theme-pick" onClick={() => set('theme', t.id)} aria-pressed={p.theme === t.id}>
+                  <img src={stripSrc(t.id, p.color, 10)} alt="" loading="lazy" />
+                  <b>{t.name}</b><span className="hint">{t.for}</span>
                 </button>
               ))}
             </div>
+            <p className="hint" style={{ marginTop: 8 }}>{(THEMES.find((t) => t.id === p.theme) || THEMES[0]).story}.</p>
           </div>
           {p.theme === 'house' && (
             <div>
@@ -74,6 +84,15 @@ export default function CardStudio() {
             <Field label="أختام ترحيب عند الانضمام" id="ws"><select id="ws" className="select" value={p.welcomeStamps} onChange={(e) => set('welcomeStamps', Number(e.target.value))}>{[0, 1, 2].map((v) => <option key={v} value={v}>{v}</option>)}</select></Field>
           </div>
           <div>
+            <h3 style={{ marginBottom: 6 }}>نموّ تلقائي</h3>
+            <p className="hint" style={{ marginBottom: 10 }}>هدايا تعمل وحدها عند الكاشير، بدون أي خطوة من الموظف.</p>
+            <div className="grid-3">
+              <div className="growth-box"><Icon name="share" /><Field label="ادعُ صديقاً" id="rs" hint="أختام للعميل وصديقه، تُمنح بعد أول زيارة للصديق"><select id="rs" className="select" value={p.referralStamps} onChange={(e) => set('referralStamps', Number(e.target.value))}>{[0, 1, 2, 3].map((v) => <option key={v} value={v}>{v === 0 ? 'متوقف' : v + ' ختم'}</option>)}</select></Field></div>
+              <div className="growth-box"><Icon name="cake" /><Field label="هدية عيد الميلاد" id="bs" hint="تُضاف في زيارة خلال أسبوع من يوم ميلاده، مرة في السنة"><select id="bs" className="select" value={p.birthdayStamps} onChange={(e) => set('birthdayStamps', Number(e.target.value))}>{[0, 1, 2, 3, 5].map((v) => <option key={v} value={v}>{v === 0 ? 'متوقف' : v + ' أختام'}</option>)}</select></Field></div>
+              <div className="growth-box"><Icon name="star" /><span className="label">تقييم الزيارة</span><div className="row" style={{ justifyContent: 'space-between' }}><span className="hint">يسأل العميل في بطاقته عن رأيه بعد كل زيارة</span><Switch checked={p.feedbackEnabled} onChange={(v) => set('feedbackEnabled', v)} label="تقييم الزيارة" /></div></div>
+            </div>
+          </div>
+          <div>
             <h3 style={{ marginBottom: 6 }}>الفئات</h3>
             <p className="hint" style={{ marginBottom: 10 }}>الترقية تلقائية على نفس البطاقة عند الوصول للنقاط المطلوبة، ولا يحتاج العميل لبطاقة جديدة.</p>
             <div className="table-wrap"><table className="tbl" style={{ minWidth: 520 }}>
@@ -94,8 +113,9 @@ export default function CardStudio() {
           <WalletPass merchant={{ name: merchant.name, logoLetter: merchant.logo_letter, logoColor: merchant.logo_color }} theme={p.theme} color={p.color} card={card} width={330} />
           <div style={{ alignSelf: 'stretch' }}>
             <label htmlFor="pv" className="label">جرّب التقدّم: {Math.min(preview, p.stampsRequired)} من {p.stampsRequired}</label>
-            <input id="pv" type="range" min="0" max={p.stampsRequired} value={Math.min(preview, p.stampsRequired)} onChange={(e) => setPreview(Number(e.target.value))} style={{ width: '100%', accentColor: '#0E7C7B' }} />
+            <input id="pv" type="range" min="0" max={p.stampsRequired} value={Math.min(preview, p.stampsRequired)} onChange={(e) => { setPlaying(false); setPreview(Number(e.target.value)); }} style={{ width: '100%', accentColor: '#0E7C7B' }} />
           </div>
+          <button className="btn btn-soft btn-sm" style={{ alignSelf: 'stretch' }} onClick={() => setPlaying(true)} disabled={playing}><Icon name="sparkle" size={16} />{playing ? 'القصة تعمل…' : 'شغّل القصة من البداية'}</button>
           <p className="hint" style={{ alignSelf: 'stretch' }}>مثال: فاتورة 5 ر.ع تكسب {Math.floor(5 * (Number(p.pointsPerOmr) || 0))} نقطة، وكل {p.redeemPoints} نقطة = {Number(p.redeemValue).toFixed(3)} ر.ع.</p>
         </section>
       </div>

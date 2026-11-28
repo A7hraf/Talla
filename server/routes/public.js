@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import QRCode from 'qrcode';
-import { one, q } from '../db.js';
+import { one, q, id } from '../db.js';
 import { ah, parse, HttpError, normPhone } from '../lib/util.js';
 import { getProgram, cardView, createCustomer } from '../lib/cards.js';
 import { buildApplePass, googleSaveLink, appleReady, googleReady } from '../lib/wallet.js';
@@ -19,18 +19,18 @@ r.get('/merchant/:slug', ah(async (req, res) => {
   const m = await one('SELECT * FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);
   if (!m) throw new HttpError(404, 'not_found', 'هذا البرنامج غير موجود');
   const p = await getProgram(m.id);
-  res.json({ merchant: publicMerchant(m), program: { theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
+  res.json({ merchant: publicMerchant(m), program: { referralStamps: p.referral_stamps, birthdayStamps: p.birthday_stamps, theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
 }));
 
 r.post('/join/:slug', joinLimiter, ah(async (req, res) => {
-  const b = parse(z.object({ name: z.string().trim().min(2).max(60), phone: z.string(), birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(), whatsappOptIn: z.boolean().default(true) }), req.body);
+  const b = parse(z.object({ name: z.string().trim().min(2).max(60), phone: z.string(), birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(), whatsappOptIn: z.boolean().default(true), ref: z.string().trim().max(12).optional().nullable() }), req.body);
   const m = await one('SELECT * FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);
   if (!m) throw new HttpError(404, 'not_found');
   const phone = normPhone(b.phone);
   if (!phone) throw new HttpError(400, 'bad_phone', 'اكتب رقم هاتف صحيح، مثل 9123 4567');
   // An existing member's card is not handed to whoever types their number; the cashier can show it.
   if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [m.id, phone])) throw new HttpError(409, 'already_member', 'أنت عضو بالفعل. اطلب من الكاشير إظهار بطاقتك برقم هاتفك.');
-  const c = await createCustomer(m.id, { name: b.name, phone, birthday: b.birthday || null, source: 'link', whatsappOptIn: b.whatsappOptIn });
+  const c = await createCustomer(m.id, { name: b.name, phone, birthday: b.birthday || null, source: 'link', whatsappOptIn: b.whatsappOptIn, ref: b.ref || null });
   res.status(201).json({ cardToken: c.card_token });
 }));
 
@@ -43,7 +43,32 @@ r.get('/card/:token', ah(async (req, res) => {
   const branches = await q('SELECT name, address FROM branches WHERE merchant_id=$1 AND active', [m.id]);
   const card = cardView(c, p);
   delete card.phone;
-  res.json({ merchant: publicMerchant(m), card, theme: p.theme, color: p.color, history, branches, wallet: { apple: appleReady(), google: googleReady() } });
+  // Ask for a rating on the latest visit in the last 3 days, if it hasn't been rated.
+  const ask = p.feedback_enabled ? await one(
+    `SELECT t.id, t.created_at, b.name AS branch_name FROM transactions t LEFT JOIN branches b ON b.id = t.branch_id
+     WHERE t.customer_id = $1 AND t.type IN ('visit','purchase') AND t.created_at > now() - interval '3 days'
+       AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.transaction_id = t.id)
+       AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.customer_id = t.customer_id AND f.created_at > t.created_at)
+     ORDER BY t.created_at DESC LIMIT 1`, [c.id]) : null;
+  const referrals = await one('SELECT count(*)::int AS joined, count(*) FILTER (WHERE referral_paid)::int AS paid FROM customers WHERE referred_by = $1', [c.id]);
+  res.json({ merchant: publicMerchant(m), card, theme: p.theme, color: p.color, history, branches, wallet: { apple: appleReady(), google: googleReady() },
+    feedbackAsk: ask ? { transactionId: ask.id, at: ask.created_at, branchName: ask.branch_name } : null,
+    referral: { stamps: p.referral_stamps, link: base(req) + '/j/' + m.slug + '?ref=' + c.referral_code, joined: referrals.joined, paid: referrals.paid },
+    birthdayStamps: p.birthday_stamps });
+}));
+
+const feedbackLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
+r.post('/card/:token/feedback', feedbackLimiter, ah(async (req, res) => {
+  const b = parse(z.object({ transactionId: z.string().max(40), rating: z.coerce.number().int().min(1).max(5), comment: z.string().trim().max(400).optional().nullable() }), req.body);
+  const c = await one('SELECT id, merchant_id FROM customers WHERE card_token = $1', [req.params.token]);
+  if (!c) throw new HttpError(404, 'not_found');
+  const t = await one(`SELECT * FROM transactions WHERE id = $1 AND customer_id = $2 AND type IN ('visit','purchase')`, [b.transactionId, c.id]);
+  if (!t) throw new HttpError(404, 'not_found', 'الزيارة غير موجودة');
+  const done = await one('SELECT 1 FROM feedback WHERE transaction_id = $1', [t.id]);
+  if (done) throw new HttpError(409, 'already_rated', 'شكراً، قيّمت هذه الزيارة من قبل');
+  await one('INSERT INTO feedback (id, merchant_id, customer_id, transaction_id, branch_id, staff_id, rating, comment) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+    [id(), c.merchant_id, c.id, t.id, t.branch_id, t.staff_id, b.rating, b.comment || null]);
+  res.status(201).json({ ok: true });
 }));
 
 r.get('/card/:token/qr.svg', ah(async (req, res) => {

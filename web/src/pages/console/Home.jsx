@@ -1,3 +1,4 @@
+import { Stars } from './Reviews.jsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -100,7 +101,18 @@ export default function Home() {
           </ol>
         </section>
 
-        <section className="tile span-7"><h2 style={{ marginBottom: 12 }}>متى يأتي عملاؤك</h2><Heat heat={d.data.heat} /></section>
+        <section className="tile span-4" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}><h2>رأي العملاء</h2><Link to="/app/reviews" className="btn btn-ghost btn-sm">الكل</Link></div>
+          <div className="row num" style={{ gap: 10 }}><b className="display" style={{ fontSize: 44, lineHeight: 1 }}>{d.data.rating.n ? d.data.rating.avg.toFixed(1) : '—'}</b><div><Stars value={d.data.rating.avg} size={18} /><div className="hint">{n(d.data.rating.n)} تقييم · {d.data.rating.low} منخفض</div></div></div>
+          {d.data.rating.recent.map((f, x) => <div key={x} className="quote"><p>«{f.comment}»</p><span className="hint">{f.customer}{f.branch ? ' · ' + f.branch : ''} · {f.rating}/5</span></div>)}
+        </section>
+        <section className="tile tile-mint span-3" style={{ minHeight: 250 }}>
+          <h2 style={{ maxWidth: 160 }}>أصدقاء دعاهم عملاؤك</h2>
+          <div className="big-num num" style={{ marginTop: 12, fontSize: 56, color: 'var(--teal-d)' }}>{n(d.data.referrals.joined)}</div>
+          <p className="num" style={{ color: 'var(--ink-2)', maxWidth: 170 }}>انضموا في آخر {days} يوماً، و{n(d.data.referrals.converted)} منهم زاروا.</p>
+          <img className="tile-3d" src="/img/members.png" alt="" style={{ left: 12, bottom: 14, width: 96 }} />
+        </section>
+        <section className="tile span-12" style={{ order: 1 }}><h2 style={{ marginBottom: 12 }}>متى يأتي عملاؤك</h2><Heat heat={d.data.heat} /></section>
 
         <section className="tile span-5">
           <h2 style={{ marginBottom: 8 }}>الفروع</h2>
@@ -181,13 +193,14 @@ function Insight({ i }) {
     if (!i.action) return;
     if (i.action.type === 'campaign') nav('/app/offers?new=1&preset=' + i.action.preset + (i.action.weekday != null ? '&wd=' + i.action.weekday + '&sh=' + i.action.startHour + '&eh=' + i.action.endHour : ''));
     else if (i.action.type === 'team') nav('/app/team');
+    else if (i.action.type === 'reviews') nav('/app/reviews?');
     else nav('/app/customers' + (i.action.audience === 'near_premium' ? '?segment=all' : ''));
   };
   return (
     <div className="row" style={{ background: tone[0], borderRadius: 18, padding: '14px 16px', alignItems: 'flex-start' }}>
       <span style={{ color: tone[1], marginTop: 2 }}><Icon name={i.tone === 'alert' ? 'alert' : 'sparkle'} /></span>
       <div style={{ flex: 1 }}><b style={{ color: tone[1] }}>{i.title}</b><p style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 2 }}>{i.body}</p></div>
-      {i.action && <button className="btn btn-soft btn-sm" onClick={go}>{i.action.type === 'campaign' ? 'جهّز العرض' : i.action.type === 'team' ? 'راجع' : 'اعرض'}</button>}
+      {i.action && <button className="btn btn-soft btn-sm" onClick={go}>{i.action.type === 'campaign' ? 'جهّز العرض' : i.action.type === 'team' || i.action.type === 'reviews' ? 'راجع' : 'اعرض'}</button>}
     </div>
   );
 }

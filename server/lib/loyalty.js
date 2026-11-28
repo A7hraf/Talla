@@ -41,7 +41,7 @@ export function audienceMatches(audience, customer, now = new Date()) {
   const DAY = 86400000;
   switch (audience) {
     case 'premium': return customer.tier !== 'regular';
-    case 'at_risk': return !customer.last_visit_at || now - new Date(customer.last_visit_at) >= 30 * DAY;
+    case 'at_risk': return Boolean(customer.last_visit_at) && now - new Date(customer.last_visit_at) >= 30 * DAY;
     case 'new': return now - new Date(customer.joined_at) <= 30 * DAY;
     default: return true;
   }
@@ -124,4 +124,28 @@ export function computeCashbackRedeem({ customer, omr }) {
 export function stripIndex(stamps, required, rewards) {
   if (rewards > 0) return 10;
   return Math.max(0, Math.min(9, Math.round((stamps / required) * 10)));
+}
+
+/** Add bonus stamps (referral, birthday) with the same roll-over as a visit. */
+export function addStamps(program, tierKey, stamps, n) {
+  const required = stampsRequired(program, tierKey);
+  let s = stamps + Math.max(0, n), rewards = 0;
+  while (s >= required) { s -= required; rewards += 1; }
+  return { stamps: s, rewards };
+}
+
+/** True when today (Muscat time) is within `days` of the customer's birthday and this year's gift isn't given yet. */
+export function birthdayDue(birthday, givenYear, now = new Date(), days = 7) {
+  if (!birthday) return false;
+  const d = birthday instanceof Date ? birthday : new Date(String(birthday).slice(0, 10) + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime())) return false;
+  const local = new Date(now.getTime() + 4 * 3600 * 1000);
+  const year = local.getUTCFullYear();
+  if (givenYear === year) return false;
+  const today = Date.UTC(year, local.getUTCMonth(), local.getUTCDate());
+  for (const y of [year - 1, year, year + 1]) {
+    const b = Date.UTC(y, d.getUTCMonth(), d.getUTCDate());
+    if (Math.abs(today - b) <= days * 86400000) return true;
+  }
+  return false;
 }

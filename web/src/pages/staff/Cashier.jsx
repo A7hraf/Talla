@@ -130,6 +130,12 @@ function Counter() {
               <Icon name="check" /><span className="num">+{1 + (result.bonusStamps || 0)} ختم · +{result.pointsDelta} نقطة{result.cashbackDelta ? ' · كاش باك ' + omr(result.cashbackDelta) : ''}{result.tierChanged ? ' · ترقّى إلى ' + c.tierName + '!' : ''}{result.flagged ? ' · سُجّلت كعملية تحتاج مراجعة' : ''}</span>
             </div>
           )}
+          {result && result.birthdayStamps > 0 && (
+            <div role="status" className="row pop" style={{ background: '#FFE6A8', borderRadius: 16, padding: '12px 14px' }}><Icon name="cake" /><span>عيد ميلاد سعيد! أُضيفت {result.birthdayStamps} أختام هدية. هنّئ {c.name.split(' ')[0]}.</span></div>
+          )}
+          {result && result.referrerName && (
+            <div role="status" className="row pop" style={{ background: '#FFD9D2', borderRadius: 16, padding: '12px 14px' }}><Icon name="share" /><span>أول زيارة لصديق دعاه {result.referrerName}، وصل له ختم الهدية.</span></div>
+          )}
           <form onSubmit={visit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <Field label="مبلغ الفاتورة (ر.ع)" id="amt" hint={'يكسب ' + n(Math.floor((Number(amount) || 0) * found.program.pointsPerOmr * c.multiplier * (found.liveCampaign && found.liveCampaign.kind === 'multiplier' ? found.liveCampaign.multiplier : 1))) + ' نقطة + ختم. اتركه فارغاً لختم فقط.'}>
               <input id="amt" className="input ltr num" inputMode="decimal" placeholder="0.000" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ height: 56, fontSize: 22 }} />

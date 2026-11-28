@@ -10,6 +10,7 @@ export const useConsole = () => useContext(ConsoleCtx);
 const NAV = [
   ['/app', 'home', 'الرئيسية', true],
   ['/app/customers', 'users', 'العملاء'],
+  ['/app/reviews', 'star', 'التقييمات'],
   ['/app/offers', 'mega', 'العروض'],
   ['/app/card', 'card', 'البطاقة'],
   ['/app/team', 'store', 'الفروع'],

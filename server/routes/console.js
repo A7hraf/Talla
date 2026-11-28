@@ -37,14 +37,34 @@ r.put('/program', requireOwner, ah(async (req, res) => {
     rewardText: z.string().trim().min(2).max(40), pointsPerOmr: z.coerce.number().int().min(0).max(1000),
     redeemPoints: z.coerce.number().int().min(1).max(100000), redeemValue: z.coerce.number().min(0.001).max(1000),
     cashbackPct: z.coerce.number().min(0).max(50), welcomeStamps: z.coerce.number().int().min(0).max(5),
+    referralStamps: z.coerce.number().int().min(0).max(5).default(1), birthdayStamps: z.coerce.number().int().min(0).max(10).default(2),
+    feedbackEnabled: z.boolean().default(true),
     tiers: z.array(zTier).min(1).max(5)
   }), req.body);
   const tiers = sortedTiers(b.tiers);
   if (tiers[0].minPoints !== 0) throw new HttpError(400, 'invalid_tiers', 'أول فئة يجب أن تبدأ من 0 نقطة');
   const p = await one(`UPDATE programs SET theme=$1, color=$2, stamps_required=$3, reward_text=$4, points_per_omr=$5, redeem_points=$6, redeem_value=$7,
-      cashback_pct=$8, welcome_stamps=$9, tiers=$10, updated_at=now() WHERE merchant_id=$11 RETURNING *`,
-    [b.theme, b.color, b.stampsRequired, b.rewardText, b.pointsPerOmr, b.redeemPoints, b.redeemValue, b.cashbackPct, b.welcomeStamps, JSON.stringify(tiers), req.merchantId]);
+      cashback_pct=$8, welcome_stamps=$9, tiers=$10, referral_stamps=$12, birthday_stamps=$13, feedback_enabled=$14, updated_at=now() WHERE merchant_id=$11 RETURNING *`,
+    [b.theme, b.color, b.stampsRequired, b.rewardText, b.pointsPerOmr, b.redeemPoints, b.redeemValue, b.cashbackPct, b.welcomeStamps, JSON.stringify(tiers), req.merchantId,
+      b.referralStamps, b.birthdayStamps, b.feedbackEnabled]);
   res.json({ program: p });
+}));
+
+// ---------- ratings ----------
+r.get('/feedback', ah(async (req, res) => {
+  const rating = Number(req.query.rating) || null;
+  const rows = await q(`SELECT f.id, f.rating, f.comment, f.created_at, c.id AS customer_id, c.name AS customer_name, b.name AS branch_name, s.name AS staff_name
+    FROM feedback f JOIN customers c ON c.id = f.customer_id LEFT JOIN branches b ON b.id = f.branch_id LEFT JOIN staff s ON s.id = f.staff_id
+    WHERE f.merchant_id = $1 AND ($2::int IS NULL OR f.rating = $2) ORDER BY f.created_at DESC LIMIT 100`, [req.merchantId, rating]);
+  const sum = await one(`SELECT count(*)::int AS n, coalesce(round(avg(rating)::numeric, 2), 0)::float AS avg,
+      count(*) FILTER (WHERE rating = 5)::int AS r5, count(*) FILTER (WHERE rating = 4)::int AS r4, count(*) FILTER (WHERE rating = 3)::int AS r3,
+      count(*) FILTER (WHERE rating = 2)::int AS r2, count(*) FILTER (WHERE rating = 1)::int AS r1
+    FROM feedback WHERE merchant_id = $1 AND created_at > now() - interval '90 days'`, [req.merchantId]);
+  const byBranch = await q(`SELECT b.name, count(*)::int AS n, round(avg(f.rating)::numeric, 2)::float AS avg FROM feedback f JOIN branches b ON b.id = f.branch_id
+    WHERE f.merchant_id = $1 AND f.created_at > now() - interval '90 days' GROUP BY b.name ORDER BY avg DESC`, [req.merchantId]);
+  const byStaff = await q(`SELECT s.name, count(*)::int AS n, round(avg(f.rating)::numeric, 2)::float AS avg FROM feedback f JOIN staff s ON s.id = f.staff_id
+    WHERE f.merchant_id = $1 AND f.created_at > now() - interval '90 days' GROUP BY s.name HAVING count(*) >= 3 ORDER BY avg DESC`, [req.merchantId]);
+  res.json({ feedback: rows, summary: sum, byBranch, byStaff });
 }));
 
 // ---------- branches ----------
