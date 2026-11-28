@@ -86,7 +86,7 @@ export default function Home() {
         </section>
 
         <section className="tile span-5">
-          <h2 style={{ marginBottom: 6 }}>آخر النشاطات</h2>
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}><h2>آخر النشاطات</h2><Link to="/app/activity" className="btn btn-ghost btn-sm">السجل الكامل</Link></div>
           <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {d.data.activity.map((a) => (
               <li key={a.id} className="row" style={{ padding: '10px 0', borderTop: '1px solid #EDF2F1', alignItems: 'flex-start' }}>

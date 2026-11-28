@@ -6,7 +6,7 @@ Loyalty cards for shops in Oman: stamps, points, tiers, cashback and offers on o
 
 | Part | Path | Who uses it |
 |---|---|---|
-| Owner console | `/app` | Shop owner: dashboard, customers, reviews, offers, card design, branches & staff, settings |
+| Owner console | `/app` | Dashboard, customers (smart segments, import), reviews, offers, rewards & coupons, automatic messages, card designer, branches & staff, activity log, poster, settings |
 | Cashier screen | `/staff` | Staff sign in with shop code + PIN, scan the customer QR, record visits, redeem |
 | Join page | `/j/:slug` | Customer scans the counter QR and gets a card |
 | Card page | `/c/:token` | The customer's live card (QR, stamps, points, history, wallet buttons) |
@@ -23,6 +23,27 @@ Loyalty cards for shops in Oman: stamps, points, tiers, cashback and offers on o
 - **Visit ratings**: the card asks for 1–5 stars after a visit; low ratings show as alerts on the dashboard and on the Reviews page.
 - **Fraud alert**: bursts of manual stamps without a bill are flagged for review.
 - **Near-shop alert**: branch locations and text are written into the Apple pass.
+
+### Card designer
+- **Three card styles**: a 3D story picture that changes with every visit, a stamp grid with 3D stamp icons, or the shop's own photo with a progress bar.
+- **Per-tier designs**: Regular, Premium and VIP can each have their own style and colours; the card switches automatically on upgrade.
+- Logo upload, custom colours and ten presets, choice of front fields, and shop info on the back (hours, phone, Instagram, terms, branch addresses).
+- The same design module (`shared/design.js`) renders the web card, the cashier view and the Apple/Google pass (server-side PNG via resvg).
+
+### Rewards, coupons and rules
+- **Rewards menu**: items customers buy with points (e.g. karak 60 pts), redeemed by the cashier.
+- **Coupons**: percent, amount or free item, sent to a smart segment or one customer, used once at the counter.
+- **Visit challenge**: N visits within D days earns bonus stamps.
+- **Anti-fraud**: minimum time between stamps per member, daily stamp limit, plus the burst alert.
+- **Points expiry** after a period without visits, with a warning on the card.
+
+### Smart CRM and automation
+- Churn risk and predicted next visit from each customer's own rhythm; smart segments (about to churn, loyal, top spenders, birthday soon, joined but never visited, tags).
+- Tags, notes (shown to the cashier), edit, delete and CSV import.
+- Automatic WhatsApp messages: welcome, reward ready, thank-you, birthday, win-back (with an automatic coupon), points expiry. Without WhatsApp keys they wait in an outbox to send with one tap.
+
+### POS API
+`/api/v1` with API keys (`Authorization: Bearer tk_live_…`): `GET /me`, `GET /customers/lookup?q=`, `POST /customers`, `POST /visits`, `POST /rewards/redeem`. Webhooks (`customer.joined`, `visit.recorded`, `reward.redeemed`) are signed with HMAC-SHA256 in `X-Talla-Signature`.
 
 ## Run locally
 

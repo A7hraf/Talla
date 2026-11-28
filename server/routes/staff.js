@@ -9,6 +9,7 @@ import { normPhone } from '../lib/util.js';
 import { bestCampaign } from '../lib/loyalty.js';
 import { q } from '../db.js';
 import { listRewards, activeCoupons, redeemCatalog, redeemCoupon } from '../lib/extras.js';
+import { afterVisit, afterJoin, emit } from '../lib/automations.js';
 
 const r = Router();
 r.use(requireStaffOrUser);
@@ -31,12 +32,16 @@ r.get('/lookup', ah(async (req, res) => {
 r.post('/visit', ah(async (req, res) => {
   const b = parse(z.object({ customerId: z.string(), amountOmr: zMoney.default(0), branchId: z.string().optional().nullable() }), req.body);
   if (b.branchId && !(await one('SELECT 1 FROM branches WHERE id=$1 AND merchant_id=$2', [b.branchId, req.merchantId]))) throw new HttpError(400, 'bad_branch');
-  res.json(await recordVisit(req.merchantId, { customerId: b.customerId, amountOmr: b.amountOmr, ...who(req) }));
+  const out = await recordVisit(req.merchantId, { customerId: b.customerId, amountOmr: b.amountOmr, ...who(req) });
+  afterVisit(req.merchantId, out, b.amountOmr);
+  res.json(out);
 }));
 
 r.post('/redeem-reward', ah(async (req, res) => {
   const b = parse(z.object({ customerId: z.string() }), req.body);
-  res.json(await redeemReward(req.merchantId, { customerId: b.customerId, ...who(req) }));
+  const out = await redeemReward(req.merchantId, { customerId: b.customerId, ...who(req) });
+  emit(req.merchantId, 'reward.redeemed', { code: out.card.code, name: out.card.name, rewardsLeft: out.card.rewards }).catch(() => {});
+  res.json(out);
 }));
 
 r.post('/redeem-points', ah(async (req, res) => {
@@ -55,7 +60,9 @@ r.post('/customers', ah(async (req, res) => {
   if (!phone) throw new HttpError(400, 'bad_phone', 'رقم الهاتف غير صحيح');
   if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [req.merchantId, phone])) throw new HttpError(409, 'exists', 'هذا الرقم مسجّل بالفعل. ابحث عنه بالرقم.');
   const c = await createCustomer(req.merchantId, { name: b.name, phone, source: 'counter' });
-  res.status(201).json({ card: cardView(c, await getProgram(req.merchantId)) });
+  const card = cardView(c, await getProgram(req.merchantId));
+  afterJoin(req.merchantId, c, card);
+  res.status(201).json({ card });
 }));
 
 r.post('/redeem-catalog', ah(async (req, res) => {

@@ -13,6 +13,8 @@ import staffRoutes from './routes/staff.js';
 import publicRoutes from './routes/public.js';
 import { HttpError } from './lib/util.js';
 import { expirePoints } from './lib/extras.js';
+import { sweep } from './lib/automations.js';
+import v1Routes from './routes/v1.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'web', 'dist');
@@ -46,6 +48,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/console', consoleRoutes);
 app.use('/api/staff', staffRoutes);
 app.use('/api/public', publicRoutes);
+app.use('/api/v1', v1Routes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
 
 if (fs.existsSync(dist)) {
@@ -67,3 +70,6 @@ app.listen(config.port, () => console.log('Talla listening on :' + config.port))
 const runExpiry = () => expirePoints().then((n) => { if (n) console.log('expired points for ' + n + ' members'); }).catch((e) => console.error('expiry', e.message));
 setTimeout(runExpiry, 20000);
 setInterval(runExpiry, 60 * 60 * 1000).unref();
+const runSweep = () => sweep().then((n) => { if (n) console.log('automations queued ' + n); }).catch((e) => console.error('sweep', e.message));
+setTimeout(runSweep, 45000);
+setInterval(runSweep, 60 * 60 * 1000).unref();

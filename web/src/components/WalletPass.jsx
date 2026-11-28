@@ -25,7 +25,7 @@ const FIELD = {
 };
 
 /** The card as the customer sees it in Apple Wallet: header, picture strip, fields, QR. Back side shows shop info. */
-export default function WalletPass({ merchant, style: styleProp, design, card, width = 340, qrSrc, theme, color, side = 'front', branches = [] }) {
+export default function WalletPass({ merchant, style: styleProp, design, card, width = 340, qrSrc, theme, color, side = 'front', branches = [], hideQr = false }) {
   const style = styleProp || normalizeDesign(null, { theme, color }).base;
   const front = (design && design.front) || ['tier', 'points'];
   const showName = !design || design.showName !== false;
@@ -64,12 +64,12 @@ export default function WalletPass({ merchant, style: styleProp, design, card, w
       <div style={{ display: 'grid', gridTemplateColumns: fields.length === 3 ? '1.3fr 1fr 1fr' : fields.length === 2 ? '1.3fr 1fr' : '1fr', gap: 10, padding: '14px 16px 4px' }}>
         {fields.map((f) => { const [l, v] = FIELD[f](card); return <div key={f} style={{ minWidth: 0 }}><div style={L}>{l}</div><div className={f === 'name' ? '' : 'num'} style={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</div></div>; })}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 0 18px' }}>
+      {hideQr ? <div style={{ height: 16 }} /> : <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 0 18px' }}>
         <div style={{ background: '#fff', borderRadius: 10, padding: 8, lineHeight: 0 }}>
           {qrSrc ? <img src={qrSrc} alt={'رمز البطاقة ' + (card.code || '')} width="112" height="112" /> : <PlaceholderQr />}
         </div>
         <span style={{ ...L, direction: 'ltr' }}>{card.code || 'XXXXXX'}</span>
-      </div>
+      </div>}
     </div>
   );
 }

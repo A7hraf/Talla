@@ -119,11 +119,28 @@ async function seedDesign() {
   }
 }
 
+/** Rewards menu, a visit challenge, coupons and tags for the demo shop (once). */
+async function seedFeatures(mid) {
+  const has = await one('SELECT count(*)::int AS n FROM rewards WHERE merchant_id = $1', [mid]);
+  if (has.n > 0) return;
+  for (const [name, points, icon, description] of [['كرك مجاني', 60, 'cup', null], ['كيكة اليوم', 150, 'cake', 'قطعة من كيكة اليوم'], ['عصير طازج', 220, 'juice', null], ['كيس قهوة 250غ', 400, 'gift', 'من محمصتنا']]) {
+    await q('INSERT INTO rewards (id, merchant_id, name, points, icon, description) VALUES ($1,$2,$3,$4,$5,$6)', [id(), mid, name, points, icon, description]);
+  }
+  await q(`UPDATE programs SET challenge = $2, stamp_cooldown_min = 10 WHERE merchant_id = $1`, [mid, JSON.stringify({ active: true, visits: 3, days: 14, bonus: 1 })]);
+  const churn = await q(`SELECT id FROM customers c WHERE c.merchant_id = $1 AND c.visits >= 3 AND c.last_visit_at < now() - greatest(interval '14 days', 2 * ((c.last_visit_at - c.joined_at) / greatest(c.visits - 1, 1)))`, [mid]);
+  const batch = id();
+  for (const c of churn) await q(`INSERT INTO coupons (id, merchant_id, customer_id, title, kind, value, batch, source, expires_at) VALUES ($1,$2,$3,'خصم 20% لعودتك','percent',20,$4,'segment:churn', now() + interval '14 days')`, [id(), mid, c.id, batch]);
+  const tagged = await q('SELECT id FROM customers WHERE merchant_id = $1 ORDER BY visits DESC LIMIT 30', [mid]);
+  for (const [i, c] of tagged.entries()) await q('UPDATE customers SET tags = $2 WHERE id = $1', [c.id, i % 3 === 0 ? ['يحب الكرك', 'موظف شركة'] : i % 3 === 1 ? ['يحب الكرك'] : ['عائلة']]);
+  await q("UPDATE customers SET notes = 'يفضّل الكرك بدون سكر' WHERE id = $1", [tagged[0] && tagged[0].id]);
+}
+
 /** Ratings, referrals and birthdays for the demo shop; added once, also to an existing demo database. */
 async function seedGrowth() {
   const m = await one("SELECT id FROM merchants WHERE slug = 'alwaha'");
   if (!m) return;
   await seedDesign();
+  await seedFeatures(m.id);
   const has = await one('SELECT count(*)::int AS n FROM feedback WHERE merchant_id = $1', [m.id]);
   if (has.n > 0) return;
   const visits = await q(`SELECT DISTINCT ON (customer_id) id, customer_id, branch_id, staff_id, created_at FROM transactions

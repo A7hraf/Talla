@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeDesign, styleFor, stripSvg, progressIndex, PRESETS } from '../../shared/design.js';
+import { smartScore, segmentSql } from '../lib/smart.js';
+
+test('old programs keep their story theme and get matching colours', () => {
+  const d = normalizeDesign({}, { theme: 'cups', color: 'teal' });
+  assert.equal(d.base.layout, 'story');
+  assert.equal(d.base.theme, 'cups');
+  assert.equal(d.base.bg, PRESETS.teal.bg);
+});
+
+test('bad input is cleaned, tiers inherit what they do not set', () => {
+  const d = normalizeDesign({ base: { layout: 'nope', bg: 'red', stampIcon: 'cup' }, tiers: { vip: { custom: true, bg: '#111111' }, 'Bad Key': { custom: true } }, front: ['points', 'hack', 'tier', 'stamps', 'reward'] });
+  assert.equal(d.base.layout, 'story');
+  assert.match(d.base.bg, /^#[0-9A-F]{6}$/i);
+  assert.equal(styleFor(d, 'vip').bg, '#111111');
+  assert.equal(styleFor(d, 'vip').stampIcon, 'cup');
+  assert.equal(styleFor(d, 'regular').bg, d.base.bg);
+  assert.ok(!d.tiers['Bad Key']);
+  assert.deepEqual(d.front, ['points', 'tier', 'stamps']);
+});
+
+test('stamp grid draws one slot per stamp and a gift last', () => {
+  const st = { ...normalizeDesign({}).base, layout: 'stamps', stampIcon: 'cup' };
+  const svg = stripSvg(st, { stamps: 3, required: 8, rewards: 0 });
+  assert.equal((svg.match(/stamps\/cup\.png/g) || []).length / 2, 7); // href + xlink:href per image
+  assert.equal((svg.match(/stamps\/gift\.png/g) || []).length / 2, 1);
+  assert.ok(!svg.includes('<script'));
+});
+
+test('progress picture index', () => {
+  assert.equal(progressIndex(0, 10, 0), 0);
+  assert.equal(progressIndex(9, 10, 0), 9);
+  assert.equal(progressIndex(2, 10, 1), 10);
+});
+
+test('churn risk follows the customer’s own rhythm', () => {
+  const now = Date.parse('2026-11-29T10:00:00Z');
+  const weekly = { visits: 10, joined_at: '2026-09-20T10:00:00Z', last_visit_at: '2026-11-25T10:00:00Z' };
+  assert.equal(smartScore(weekly, now).risk, 'low');
+  assert.equal(smartScore({ ...weekly, last_visit_at: '2026-11-01T10:00:00Z', joined_at: '2026-08-01T10:00:00Z' }, now).risk, 'high');
+  assert.equal(smartScore({ visits: 1, joined_at: '2026-11-01', last_visit_at: '2026-11-01' }, now).risk, 'new');
+  assert.deepEqual(segmentSql('tag:VIP').params, ['VIP']);
+  assert.equal(segmentSql('nonsense').sql, 'TRUE');
+});

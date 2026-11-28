@@ -12,6 +12,7 @@ import { getAsset } from '../lib/assets.js';
 import { stripPng } from '../lib/render.js';
 import { styleFor } from '../../shared/design.js';
 import { listRewards, activeCoupons, couponLabel, expiryWarning } from '../lib/extras.js';
+import { afterJoin } from '../lib/automations.js';
 
 const r = Router();
 const joinLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
@@ -42,6 +43,7 @@ r.post('/join/:slug', joinLimiter, ah(async (req, res) => {
   // An existing member's card is not handed to whoever types their number; the cashier can show it.
   if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [m.id, phone])) throw new HttpError(409, 'already_member', 'أنت عضو بالفعل. اطلب من الكاشير إظهار بطاقتك برقم هاتفك.');
   const c = await createCustomer(m.id, { name: b.name, phone, birthday: b.birthday || null, source: 'link', whatsappOptIn: b.whatsappOptIn, ref: b.ref || null });
+  afterJoin(m.id, c, cardView(c, await getProgram(m.id)));
   res.status(201).json({ cardToken: c.card_token });
 }));
 

@@ -13,6 +13,7 @@ const NAV = [
   ['/app/reviews', 'star', 'التقييمات'],
   ['/app/offers', 'mega', 'العروض'],
   ['/app/rewards', 'gift', 'المكافآت'],
+  ['/app/automations', 'wa', 'الرسائل'],
   ['/app/card', 'card', 'البطاقة'],
   ['/app/team', 'store', 'الفروع'],
   ['/app/settings', 'gear', 'الإعدادات']

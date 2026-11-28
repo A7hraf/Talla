@@ -34,6 +34,7 @@ export default function Settings() {
                 <button className="btn btn-primary btn-sm" onClick={copy}><Icon name="copy" size={16} />انسخ الرابط</button>
                 <a className="btn btn-soft btn-sm" href={'/j/' + merchant.slug} target="_blank" rel="noopener">افتح الصفحة</a>
                 <a className="btn btn-soft btn-sm" href={'/api/public/join-qr/' + merchant.slug + '.svg'} download={'talla-' + merchant.slug + '-qr.svg'}><Icon name="download" size={16} />حمّل QR</a>
+                <a className="btn btn-sun btn-sm" href="/app/poster"><Icon name="download" size={16} />اطبع ملصق الكاونتر</a>
               </div>
               <p className="hint">رمز المحل لدخول الكاشير: <b className="ltr">{merchant.slug}</b></p>
             </div>
@@ -62,8 +63,63 @@ export default function Settings() {
             <Integration ok={I.ai} img="chart" title="مساعد طلّة الذكي (Claude)" body="إجابات أعمق عن أسئلتك. بدونه تعمل الاقتراحات الذكية المبنية على بياناتك." keys="ANTHROPIC_API_KEY" />
           </div>
         </section>
+        <Developers />
       </div>
     </>
+  );
+}
+
+function Developers() {
+  const toast = useToast();
+  const keys = useLoad(() => api.get('/api/console/api-keys'), []);
+  const hooks = useLoad(() => api.get('/api/console/webhooks'), []);
+  const [fresh, setFresh] = useState(null);
+  const [url, setUrl] = useState('');
+  const [secret, setSecret] = useState(null);
+  const base = window.location.origin + '/api/v1';
+  if (!keys.data || !hooks.data) return null;
+  const newKey = async () => {
+    const name = window.prompt('اسم المفتاح (مثلاً: نقطة البيع - القرم)', 'نقطة البيع'); if (!name) return;
+    try { const r = await api.post('/api/console/api-keys', { name }); setFresh(r.key.key); keys.reload(); } catch (x) { toast(x.message, 'err'); }
+  };
+  const revoke = async (k) => { if (!window.confirm('إيقاف المفتاح «' + k.name + '»؟ أي نظام يستخدمه سيتوقف.')) return; await api.del('/api/console/api-keys/' + k.id); keys.reload(); };
+  const addHook = async (e) => {
+    e.preventDefault();
+    try { const r = await api.post('/api/console/webhooks', { url, events: keys.data.events }); setSecret(r.secret); setUrl(''); hooks.reload(); } catch (x) { toast(x.message.includes('https') ? 'الرابط يجب أن يبدأ بـ https://' : x.message, 'err'); }
+  };
+  const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast('نُسخ'); } catch { toast(t); } };
+  return (
+    <section className="tile span-12" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div><h2>الربط مع نظام نقاط البيع (POS)</h2><p className="muted">اجعل نظام الكاشير عندك يسجّل الزيارات والنقاط تلقائياً مع كل فاتورة، بدون مسح البطاقة يدوياً.</p></div>
+      <div className="grid-2">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}><b>مفاتيح API</b><button className="btn btn-soft btn-sm" onClick={newKey}><Icon name="plus" size={16} />مفتاح جديد</button></div>
+          {fresh && <div className="key-once"><p><b>انسخ المفتاح الآن</b>، لن يظهر مرة أخرى:</p><code className="ltr">{fresh}</code><button className="btn btn-primary btn-sm" onClick={() => copy(fresh)}><Icon name="copy" size={16} />انسخ</button></div>}
+          {keys.data.keys.length === 0 && <p className="hint">لا توجد مفاتيح.</p>}
+          {keys.data.keys.map((k) => <div key={k.id} className="row" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid #EDF2F1' }}><span><b style={{ fontWeight: 600 }}>{k.name}</b> <span className="hint ltr">{k.prefix}…</span><span className="hint" style={{ display: 'block' }}>{k.last_used_at ? 'آخر استخدام ' + new Date(k.last_used_at).toLocaleString('ar-OM') : 'لم يُستخدم بعد'}</span></span><button className="btn btn-ghost btn-sm" onClick={() => revoke(k)}>إيقاف</button></div>)}
+          <b style={{ marginTop: 8 }}>Webhooks</b>
+          <p className="hint">نرسل لنظامك إشعاراً عند: انضمام عضو، تسجيل زيارة، صرف مكافأة. موقّع بـ HMAC-SHA256 في الترويسة X-Talla-Signature.</p>
+          <form className="row" onSubmit={addHook}><input className="input ltr" placeholder="https://your-pos.com/talla" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="رابط webhook" /><button className="btn btn-soft btn-sm" disabled={!url}>أضف</button></form>
+          {secret && <div className="key-once"><p>سرّ التوقيع (يظهر مرة واحدة):</p><code className="ltr">{secret}</code><button className="btn btn-primary btn-sm" onClick={() => copy(secret)}><Icon name="copy" size={16} />انسخ</button></div>}
+          {hooks.data.webhooks.map((h) => <div key={h.id} className="row" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid #EDF2F1' }}><span className="ltr" style={{ fontSize: 13, wordBreak: 'break-all' }}>{h.url}<span className="hint" style={{ display: 'block' }}>{h.last_status != null ? 'آخر رد: ' + (h.last_status || 'فشل الاتصال') : 'لم يُرسل بعد'}</span></span><span className="row"><button className="btn btn-ghost btn-sm" onClick={async () => { await api.post('/api/console/webhooks/test'); toast('أُرسل إشعار تجريبي'); setTimeout(hooks.reload, 2500); }}>تجربة</button><button className="btn btn-ghost btn-sm" onClick={async () => { await api.del('/api/console/webhooks/' + h.id); hooks.reload(); }}>حذف</button></span></div>)}
+        </div>
+        <div className="api-doc ltr">
+          <div className="hint" style={{ direction: 'rtl', textAlign: 'right', marginBottom: 6 }}>مثال: تسجيل زيارة من نظام الكاشير</div>
+          <pre>{`POST ${base}/visits
+Authorization: Bearer tk_live_…
+Content-Type: application/json
+
+{ "customer": "A4471K",   // card code or phone
+  "amountOmr": 4.750,
+  "branchId": "…",        // optional
+  "reference": "INV-1001" }`}</pre>
+          <pre>{`GET  ${base}/customers/lookup?q=91234567
+POST ${base}/customers   { "name", "phone" }
+POST ${base}/rewards/redeem { "customer" }
+GET  ${base}/me          // shop + branch ids`}</pre>
+        </div>
+      </div>
+    </section>
   );
 }
 
