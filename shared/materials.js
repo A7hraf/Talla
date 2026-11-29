@@ -5,8 +5,8 @@
 export const FINISHES = {
   gold: { name: 'ذهبي', stops: ['#FFF3C4', '#E6C15C', '#B8862B', '#F5D77E'], ink: '#3A2A0C', medal: 'gold' },
   silver: { name: 'فضي', stops: ['#FFFFFF', '#D8DDE3', '#8E97A2', '#EEF1F4'], ink: '#23282E', medal: 'silver' },
-  rose: { name: 'ذهبي وردي', stops: ['#FFE6DD', '#E6A796', '#A8644F', '#F2C5B8'], ink: '#3E1F17', medal: 'gold' },
-  copper: { name: 'نحاسي', stops: ['#FFD9B8', '#D48A52', '#86461F', '#E9AA79'], ink: '#33190A', medal: 'gold' },
+  rose: { name: 'ذهبي وردي', stops: ['#FFE6DD', '#E6A796', '#A8644F', '#F2C5B8'], ink: '#3E1F17', medal: 'rose' },
+  copper: { name: 'نحاسي', stops: ['#FFD9B8', '#D48A52', '#86461F', '#E9AA79'], ink: '#33190A', medal: 'rose' },
   champagne: { name: 'شامبانيا', stops: ['#FFF8E7', '#E9D8B0', '#A9905C', '#F3E7C9'], ink: '#3A2E17', medal: 'gold' },
   onyx: { name: 'أسود وذهبي', stops: ['#FFF3C4', '#E6C15C', '#B8862B', '#F5D77E'], ink: '#0D0D10', medal: 'onyx' }
 };
@@ -35,6 +35,9 @@ export const MATERIALS = {
   'silk-emerald': { hidden: true, name: 'حرير زمردي', photo: true, dark: true, suggest: { bg: '#0B4234', fg: '#FFFFFF', label: '#BFE3D2', accent: '#E2C27A' } },
   'silk-burgundy': { hidden: true, name: 'حرير عنابي', photo: true, dark: true, suggest: { bg: '#4A0F1E', fg: '#FFF4EC', label: '#F0C6B5', accent: '#E2C27A' } },
   'silk-navy': { hidden: true, name: 'حرير كحلي', photo: true, dark: true, suggest: { bg: '#121D35', fg: '#FFFFFF', label: '#B9C6E4', accent: '#D9B36A' } },
+  'leather-black': { name: 'جلد أسود', photo: true, dark: true, suggest: { bg: '#141210', fg: '#F4ECDD', label: '#C9A55A', accent: '#D4AF6A' } },
+  'leather-tan': { name: 'جلد طبيعي', photo: true, dark: true, suggest: { bg: '#6A4126', fg: '#FFF4E6', label: '#F0D2A8', accent: '#F2D9A6' } },
+  'palm-shadow': { name: 'ظل النخيل', photo: true, dark: false, suggest: { bg: '#DCC4A6', fg: '#3B2A1A', label: '#7A5B3A', accent: '#9A7442' } },
   arabesque: { name: 'جص عربي', photo: true, dark: false, suggest: { bg: '#E9E1D3', fg: '#2B241B', label: '#7D6A4C', accent: '#A8813D' } }
 };
 export const MATERIAL_KEYS = Object.keys(MATERIALS);
@@ -242,6 +245,12 @@ export function frameSvg(style, W, H, u = '') {
   let g = `<defs>${grad}</defs>`;
   if (f === 'hairline' || f === 'double') g += `<rect x="${f1(i)}" y="${f1(i)}" width="${f1(W - 2 * i)}" height="${f1(H - 2 * i)}" rx="${f1(r)}" fill="none" stroke="${stroke}" stroke-width="${f1(sw)}" opacity=".85"/>`;
   if (f === 'double') { const j = i + 4 * sw; g += `<rect x="${f1(j)}" y="${f1(j)}" width="${f1(W - 2 * j)}" height="${f1(H - 2 * j)}" rx="${f1(Math.max(0, r - 4 * sw))}" fill="none" stroke="${stroke}" stroke-width="${f1(sw * 0.6)}" opacity=".6"/>`; }
+  if (f === 'stitch') {
+    // saddle stitching in metallic thread, with the tiny shadow each stitch casts into the leather
+    const j = i * 0.9, d = f1(sw * 6), gap = f1(sw * 3.6), rr = f1(Math.max(0, r));
+    g += `<rect x="${f1(j)}" y="${f1(j + sw * 0.9)}" width="${f1(W - 2 * j)}" height="${f1(H - 2 * j)}" rx="${rr}" fill="none" stroke="#000" stroke-width="${f1(sw * 2.1)}" stroke-dasharray="${d} ${gap}" stroke-linecap="round" opacity=".45"/>`
+      + `<rect x="${f1(j)}" y="${f1(j)}" width="${f1(W - 2 * j)}" height="${f1(H - 2 * j)}" rx="${rr}" fill="none" stroke="${stroke}" stroke-width="${f1(sw * 1.9)}" stroke-dasharray="${d} ${gap}" stroke-linecap="round"/>`;
+  }
   if (f === 'corners') {
     const L = Math.min(W, H) * 0.12;
     const c = (x, y, dx, dy) => `<path d="M${f1(x)} ${f1(y + dy * L)}V${f1(y)}H${f1(x + dx * L)}" fill="none" stroke="${stroke}" stroke-width="${f1(sw * 1.4)}" stroke-linecap="round"/>`;

@@ -24,7 +24,7 @@ function IconThumb({ ic, pro }) {
   return <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LINE_ICONS[ic] || '' }} />;
 }
 const GROUPS = [['premium', 'فاخرة'], ['heritage', 'هوية عُمانية'], ['classic', 'كلاسيكية'], ['playful', 'مرحة ثلاثية الأبعاد']];
-const FRAME_NAMES = { none: 'بدون', hairline: 'خط رفيع', double: 'خط مزدوج', corners: 'زوايا' };
+const FRAME_NAMES = { none: 'بدون', hairline: 'خط رفيع', double: 'خط مزدوج', corners: 'زوايا', stitch: 'خياطة' };
 const PATTERN_NAMES = { none: 'بدون', dots: 'نقاط', islamic: 'نقش إسلامي', waves: 'أمواج', grid: 'مربعات', diamonds: 'معيّنات', sparkle: 'نجوم' };
 const STYLE_NAMES = { medal: 'ميدالية معدنية 3D', foil: 'رقائق معدنية', emboss: 'نقش بارز', seal: 'ختم شمعي', minimal: 'بسيط', logo: 'شعارك', '3d': 'مرح ثلاثي الأبعاد', ink: 'ختم حبر', coin: 'عملة كرتونية', flat: 'مسطّح' };
 const SHAPE_NAMES = { circle: 'دائرة', rounded: 'مربع', hexagon: 'مسدّس', badge: 'شارة', star: 'نجمة', heart: 'قلب' };
