@@ -60,7 +60,7 @@ export default function Settings() {
             <Integration ok={I.apple} img="cards" title="Apple Wallet" body="يتطلب حساب Apple Developer وشهادة Pass Type ID. يضيف البطاقة لمحفظة الآيفون مع تنبيه قرب الفرع." keys="APPLE_PASS_TYPE_ID, APPLE_TEAM_ID, APPLE_PASS_CERT_PEM, APPLE_PASS_KEY_PEM, APPLE_WWDR_PEM" />
             <Integration ok={I.google} img="cards" title="Google Wallet" body="يتطلب حساب Google Wallet Issuer وحساب خدمة. يضيف البطاقة لهواتف أندرويد." keys="GOOGLE_WALLET_ISSUER_ID, GOOGLE_WALLET_SA_JSON" />
             <Integration ok={I.whatsapp} img="megaphone" title="واتساب للأعمال" body="يرسل رسائل العروض تلقائياً. بدونه نجهّز روابط wa.me لإرسالها بضغطة." keys="WHATSAPP_TOKEN, WHATSAPP_PHONE_ID" />
-            <Integration ok={I.ai} img="chart" title="مساعد طلّة الذكي (Claude)" body="إجابات أعمق عن أسئلتك. بدونه تعمل الاقتراحات الذكية المبنية على بياناتك." keys="ANTHROPIC_API_KEY" />
+            <Integration ok={I.ai} img="chart" title="مساعد طلّة الذكي" body="مساعد بنموذج مفتوح المصدر يقرأ بيانات محلك فقط، ويعمل حسب باقتك وصلاحيات كل موظف. افتحه من زر «المساعد» أو Ctrl+J." keys="يفعّله مدير المنصة لباقتك" />
           </div>
         </section>
         <Developers />

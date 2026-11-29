@@ -13,6 +13,8 @@ import { AUTOMATIONS, automationsFor, createApiKey, emit, afterJoin } from '../l
 import crypto from 'node:crypto';
 import { report, goalsProgress } from '../lib/reports.js';
 import { canvasAssetIds } from '../../shared/canvas.js';
+import { requireFeature, requireActiveShop, checkLimit, shopEntitlements, shopUsage } from '../lib/platform.js';
+import { STAFF_PERM_KEYS, staffPerms } from '../../shared/plans.js';
 import { undoTransaction, auditLog } from '../lib/undo.js';
 import { recomputeTiers, getProgram, cardView, createCustomer, adjustCustomer, recentTransactions, THEMES, COLORS } from '../lib/cards.js';
 import { dashboard, insights, askAssistant } from '../lib/analytics.js';
@@ -20,15 +22,19 @@ import { sendWhatsapp, whatsappReady } from '../lib/messaging.js';
 import { appleReady, googleReady } from '../lib/wallet.js';
 import { config } from '../env.js';
 import { sortedTiers } from '../lib/loyalty.js';
+import { aiSettings } from '../lib/ai/provider.js';
 
 const r = Router();
 r.use(requireUser);
+r.use(requireActiveShop);
+const F = requireFeature;
 
 // ---------- business & program ----------
 r.get('/merchant', ah(async (req, res) => {
   const m = await one('SELECT * FROM merchants WHERE id = $1', [req.merchantId]);
   const program = await getProgram(req.merchantId);
-  res.json({ merchant: m, program: { ...program, design: program.designN, designN: undefined } });
+  const ent = req.ent || await shopEntitlements(req.merchantId);
+  res.json({ merchant: { ...m, overrides: undefined }, program: { ...program, design: program.designN, designN: undefined }, entitlements: ent, usage: await shopUsage(req.merchantId) });
 }));
 
 const zInfo = z.object({
@@ -45,7 +51,7 @@ r.put('/merchant/info', requireOwner, ah(async (req, res) => {
 }));
 
 r.get('/assets', ah(async (req, res) => res.json({ assets: await listAssets(req.merchantId) })));
-r.post('/assets', requireOwner, ah(async (req, res) => {
+r.post('/assets', F('uploads'), requireOwner, ah(async (req, res) => {
   const b = parse(z.object({ kind: z.enum(['logo', 'banner', 'stamp_bg', 'reward', 'stamp', 'story', 'art']), dataUrl: z.string().max(2400000) }), req.body);
   res.status(201).json({ asset: await saveAsset(req.merchantId, b.kind, b.dataUrl) });
 }));
@@ -83,6 +89,10 @@ r.put('/program', requireOwner, ah(async (req, res) => {
   if (new Set(tiers.map((t) => t.minPoints)).size !== tiers.length) throw new HttpError(400, 'invalid_tiers', 'لكل مستوى حدّ مختلف عن غيره');
   const prev = await getProgram(req.merchantId);
   const design = b.design ? normalizeDesign(b.design) : prev.designN;
+  const ent = req.ent || await shopEntitlements(req.merchantId);
+  if (design.canvas.on && !ent.features.design && !(prev.designN.canvas && prev.designN.canvas.on)) throw new HttpError(403, 'feature_off', 'التخطيط الحر غير مفعّل في باقتك. تواصل مع إدارة طلّة لتفعيله.');
+  if (!ent.features.design) design.canvas.on = false;
+  if (!ent.features.tiers && b.tiers.length > 1) throw new HttpError(403, 'feature_off', 'المستويات غير مفعّلة في باقتك.');
   const styleIds = (t) => [t.bannerAssetId, t.stampImageAssetId, t.stampIconAssetId, t.rewardIconAssetId, ...(t.storyAssetIds || [])];
   const ids = [...new Set([design.logoAssetId, ...styleIds(design.base), ...Object.values(design.tiers).flatMap(styleIds), ...canvasAssetIds(design.canvas)].filter(Boolean))];
   if (ids.length) {
@@ -103,7 +113,7 @@ r.put('/program', requireOwner, ah(async (req, res) => {
 }));
 
 // ---------- ratings ----------
-r.get('/feedback', ah(async (req, res) => {
+r.get('/feedback', F('reviews'), ah(async (req, res) => {
   const rating = Number(req.query.rating) || null;
   const rows = await q(`SELECT f.id, f.rating, f.comment, f.created_at, c.id AS customer_id, c.name AS customer_name, b.name AS branch_name, s.name AS staff_name
     FROM feedback f JOIN customers c ON c.id = f.customer_id LEFT JOIN branches b ON b.id = f.branch_id LEFT JOIN staff s ON s.id = f.staff_id
@@ -121,32 +131,32 @@ r.get('/feedback', ah(async (req, res) => {
 
 // ---------- rewards menu ----------
 const zReward = z.object({ name: z.string().trim().min(2).max(40), description: z.string().trim().max(120).optional().nullable(), points: z.coerce.number().int().min(1).max(100000), icon: z.enum(REWARD_ICONS).default('gift'), active: z.boolean().default(true) });
-r.get('/rewards', ah(async (req, res) => {
+r.get('/rewards', F('rewards'), ah(async (req, res) => {
   const stats = await q(`SELECT note AS name, count(*)::int AS n FROM transactions WHERE merchant_id = $1 AND type = 'catalog_redeem' AND created_at > now() - interval '30 days' GROUP BY note`, [req.merchantId]);
   res.json({ rewards: await listRewards(req.merchantId), stats });
 }));
-r.post('/rewards', requireOwner, ah(async (req, res) => {
+r.post('/rewards', F('rewards'), requireOwner, ah(async (req, res) => {
   const b = parse(zReward, req.body);
   res.status(201).json({ reward: await one('INSERT INTO rewards (id, merchant_id, name, description, points, icon, active) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *', [id(), req.merchantId, b.name, b.description || null, b.points, b.icon, b.active]) });
 }));
-r.put('/rewards/:id', requireOwner, ah(async (req, res) => {
+r.put('/rewards/:id', F('rewards'), requireOwner, ah(async (req, res) => {
   const b = parse(zReward, req.body);
   const row = await one('UPDATE rewards SET name=$1, description=$2, points=$3, icon=$4, active=$5 WHERE id=$6 AND merchant_id=$7 RETURNING *', [b.name, b.description || null, b.points, b.icon, b.active, req.params.id, req.merchantId]);
   if (!row) throw new HttpError(404, 'not_found');
   res.json({ reward: row });
 }));
-r.delete('/rewards/:id', requireOwner, ah(async (req, res) => {
+r.delete('/rewards/:id', F('rewards'), requireOwner, ah(async (req, res) => {
   await q('DELETE FROM rewards WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
   res.json({ ok: true });
 }));
 
 // ---------- coupons ----------
-r.get('/coupons', ah(async (req, res) => {
+r.get('/coupons', F('coupons'), ah(async (req, res) => {
   res.json({ batches: await q(`SELECT batch, min(title) AS title, min(kind) AS kind, max(value)::float AS value, min(source) AS source, min(created_at) AS created_at, max(expires_at) AS expires_at,
       count(*)::int AS issued, count(used_at)::int AS used, count(*) FILTER (WHERE used_at IS NULL AND expires_at < now())::int AS expired
     FROM coupons WHERE merchant_id = $1 GROUP BY batch ORDER BY min(created_at) DESC LIMIT 30`, [req.merchantId]) });
 }));
-r.post('/coupons', requireOwner, ah(async (req, res) => {
+r.post('/coupons', F('coupons'), requireOwner, ah(async (req, res) => {
   const b = parse(zCoupon.extend({ audience: z.string().max(40).optional(), customerIds: z.array(z.string()).max(5000).optional() }), req.body);
   if ((b.kind === 'percent' && (b.value <= 0 || b.value > 100)) || (b.kind === 'amount' && b.value <= 0)) throw new HttpError(400, 'bad_value', 'قيمة الخصم غير صحيحة');
   let ids = b.customerIds || [];
@@ -161,57 +171,57 @@ r.post('/coupons', requireOwner, ah(async (req, res) => {
 }));
 
 // ---------- automatic messages ----------
-r.get('/automations', ah(async (req, res) => {
+r.get('/automations', F('automations'), ah(async (req, res) => {
   const p = await one('SELECT automations FROM programs WHERE merchant_id = $1', [req.merchantId]);
   const stats = await q(`SELECT automation, count(*)::int AS n, count(*) FILTER (WHERE status = 'link')::int AS pending FROM messages WHERE merchant_id = $1 AND automation IS NOT NULL AND created_at > now() - interval '30 days' GROUP BY automation`, [req.merchantId]);
   res.json({ automations: automationsFor(p), stats });
 }));
-r.put('/automations', requireOwner, ah(async (req, res) => {
+r.put('/automations', F('automations'), requireOwner, ah(async (req, res) => {
   const zA = z.object({ on: z.boolean(), text: z.string().trim().min(5).max(500), couponPct: z.coerce.number().min(0).max(50).optional() });
   const b = parse(z.object(Object.fromEntries(Object.keys(AUTOMATIONS).map((k) => [k, zA.optional()]))), req.body);
   const p = await one('UPDATE programs SET automations = $1 WHERE merchant_id = $2 RETURNING automations', [JSON.stringify(b), req.merchantId]);
   res.json({ automations: automationsFor(p) });
 }));
-r.get('/outbox', ah(async (req, res) => {
+r.get('/outbox', F('campaigns'), ah(async (req, res) => {
   res.json({ messages: await q(`SELECT m.id, m.body, m.link, m.status, m.automation, m.created_at, c.name, c.phone FROM messages m JOIN customers c ON c.id = m.customer_id
     WHERE m.merchant_id = $1 AND m.status = 'link' AND m.created_at > now() - interval '14 days' ORDER BY m.created_at DESC LIMIT 100`, [req.merchantId]) });
 }));
-r.post('/outbox/:id/done', ah(async (req, res) => {
+r.post('/outbox/:id/done', F('campaigns'), ah(async (req, res) => {
   await q(`UPDATE messages SET status = 'opened' WHERE id = $1 AND merchant_id = $2`, [req.params.id, req.merchantId]);
   res.json({ ok: true });
 }));
 
 // ---------- integrations: API keys and webhooks ----------
 const EVENTS = ['customer.joined', 'visit.recorded', 'reward.redeemed'];
-r.get('/api-keys', requireOwner, ah(async (req, res) => res.json({ keys: await q('SELECT id, name, prefix, last_used_at, created_at FROM api_keys WHERE merchant_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC', [req.merchantId]), events: EVENTS })));
-r.post('/api-keys', requireOwner, ah(async (req, res) => {
+r.get('/api-keys', F('api'), requireOwner, ah(async (req, res) => res.json({ keys: await q('SELECT id, name, prefix, last_used_at, created_at FROM api_keys WHERE merchant_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC', [req.merchantId]), events: EVENTS })));
+r.post('/api-keys', F('api'), requireOwner, ah(async (req, res) => {
   const b = parse(z.object({ name: z.string().trim().min(2).max(40) }), req.body);
   res.status(201).json({ key: await createApiKey(req.merchantId, b.name) });
 }));
-r.delete('/api-keys/:id', requireOwner, ah(async (req, res) => {
+r.delete('/api-keys/:id', F('api'), requireOwner, ah(async (req, res) => {
   await q('UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND merchant_id = $2', [req.params.id, req.merchantId]);
   res.json({ ok: true });
 }));
-r.get('/webhooks', requireOwner, ah(async (req, res) => res.json({ webhooks: await q('SELECT id, url, events, active, last_status, last_at, created_at FROM webhooks WHERE merchant_id = $1 ORDER BY created_at DESC', [req.merchantId]) })));
-r.post('/webhooks', requireOwner, ah(async (req, res) => {
+r.get('/webhooks', F('api'), requireOwner, ah(async (req, res) => res.json({ webhooks: await q('SELECT id, url, events, active, last_status, last_at, created_at FROM webhooks WHERE merchant_id = $1 ORDER BY created_at DESC', [req.merchantId]) })));
+r.post('/webhooks', F('api'), requireOwner, ah(async (req, res) => {
   const b = parse(z.object({ url: z.string().url().max(300).refine((u) => u.startsWith('https://'), 'https only'), events: z.array(z.enum(EVENTS)).min(1) }), req.body);
   const secret = 'whsec_' + crypto.randomBytes(18).toString('base64url');
   const row = await one('INSERT INTO webhooks (id, merchant_id, url, events, secret) VALUES ($1,$2,$3,$4,$5) RETURNING id, url, events, active, created_at', [id(), req.merchantId, b.url, b.events, secret]);
   res.status(201).json({ webhook: row, secret });
 }));
-r.delete('/webhooks/:id', requireOwner, ah(async (req, res) => {
+r.delete('/webhooks/:id', F('api'), requireOwner, ah(async (req, res) => {
   await q('DELETE FROM webhooks WHERE id = $1 AND merchant_id = $2', [req.params.id, req.merchantId]);
   res.json({ ok: true });
 }));
-r.post('/webhooks/test', requireOwner, ah(async (req, res) => {
+r.post('/webhooks/test', F('api'), requireOwner, ah(async (req, res) => {
   await emit(req.merchantId, 'visit.recorded', { test: true, card: { code: 'TEST01', name: 'تجربة', points: 120 } });
   res.json({ ok: true });
 }));
 
 // ---------- reports, goals, undo ----------
-r.get('/reports', ah(async (req, res) => res.json(await report(req.merchantId, { days: req.query.days, branchId: req.query.branch || null }))));
-r.get('/goals', ah(async (req, res) => res.json({ goals: await goalsProgress(req.merchantId) })));
-r.put('/goals', requireOwner, ah(async (req, res) => {
+r.get('/reports', F('reports'), ah(async (req, res) => res.json(await report(req.merchantId, { days: req.query.days, branchId: req.query.branch || null }))));
+r.get('/goals', F('reports'), ah(async (req, res) => res.json({ goals: await goalsProgress(req.merchantId) })));
+r.put('/goals', F('reports'), requireOwner, ah(async (req, res) => {
   const b = parse(z.object({ members: z.coerce.number().int().min(0).max(1000000).default(0), visits: z.coerce.number().int().min(0).max(10000000).default(0), sales: z.coerce.number().min(0).max(100000000).default(0) }), req.body);
   await q('UPDATE merchants SET goals = $1 WHERE id = $2', [JSON.stringify(b), req.merchantId]);
   res.json({ goals: await goalsProgress(req.merchantId) });
@@ -248,7 +258,7 @@ r.get('/activity', ah(async (req, res) => {
   const rows = await q(ACT_SQL(w) + ` LIMIT ${size} OFFSET ${(page - 1) * size}`, params);
   res.json({ total: total.n, sales: total.sales, discounts: total.discounts, page, size, rows });
 }));
-r.get('/activity.csv', ah(async (req, res) => {
+r.get('/activity.csv', F('export'), ah(async (req, res) => {
   const { w, params } = activityWhere(req);
   const rows = await q(ACT_SQL(w) + ' LIMIT 20000', params);
   const esc = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
@@ -268,6 +278,7 @@ r.get('/branches', ah(async (req, res) => {
 }));
 r.post('/branches', requireOwner, ah(async (req, res) => {
   const b = parse(zBranch, req.body);
+  await checkLimit(req.merchantId, 'branches', (await one('SELECT count(*)::int AS n FROM branches WHERE merchant_id = $1', [req.merchantId])).n);
   res.status(201).json({ branch: await one('INSERT INTO branches (id, merchant_id, name, address, lat, lng, notify_radius, notify_text, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',
     [id(), req.merchantId, b.name, b.address || null, b.lat ?? null, b.lng ?? null, b.notifyRadius, b.notifyText || null, b.active]) });
 }));
@@ -280,7 +291,8 @@ r.put('/branches/:id', requireOwner, ah(async (req, res) => {
 }));
 
 // ---------- staff ----------
-const zStaff = z.object({ name: z.string().trim().min(2).max(60), phone: z.string().optional().nullable(), role: z.enum(['cashier', 'manager']), branchId: z.string().nullable().optional(), active: z.boolean().default(true) });
+const zStaff = z.object({ name: z.string().trim().min(2).max(60), phone: z.string().optional().nullable(), role: z.enum(['cashier', 'manager']), branchId: z.string().nullable().optional(), active: z.boolean().default(true),
+  permissions: z.record(z.enum(STAFF_PERM_KEYS), z.boolean()).nullable().optional() });
 
 async function uniquePin(merchantId) {
   for (let i = 0; i < 20; i++) {
@@ -291,13 +303,16 @@ async function uniquePin(merchantId) {
 }
 
 r.get('/staff', ah(async (req, res) => {
-  res.json({ staff: await q(`SELECT s.id, s.name, s.phone, s.role, s.branch_id, s.active, s.last_seen_at, b.name AS branch,
+  const rows = await q(`SELECT s.id, s.name, s.phone, s.role, s.branch_id, s.active, s.last_seen_at, s.permissions, b.name AS branch,
       (SELECT count(*)::int FROM transactions t WHERE t.staff_id = s.id AND (t.created_at AT TIME ZONE 'Asia/Muscat')::date = (now() AT TIME ZONE 'Asia/Muscat')::date) AS today,
       (SELECT count(*)::int FROM transactions t WHERE t.staff_id = s.id AND t.flagged AND t.created_at > now() - interval '7 days') AS flagged
-    FROM staff s LEFT JOIN branches b ON b.id = s.branch_id WHERE s.merchant_id = $1 ORDER BY s.created_at`, [req.merchantId]) });
+    FROM staff s LEFT JOIN branches b ON b.id = s.branch_id WHERE s.merchant_id = $1 ORDER BY s.created_at`, [req.merchantId]);
+  const ent = req.ent || await shopEntitlements(req.merchantId);
+  res.json({ staff: rows.map((x) => ({ ...x, perms: staffPerms(x.role, x.permissions) })), limit: ent.limits.staff, active: rows.filter((x) => x.active).length });
 }));
 r.post('/staff', requireOwner, ah(async (req, res) => {
   const b = parse(zStaff, req.body);
+  if (b.active) await checkLimit(req.merchantId, 'staff', (await one('SELECT count(*)::int AS n FROM staff WHERE merchant_id = $1 AND active', [req.merchantId])).n);
   const pin = await uniquePin(req.merchantId);
   const row = await one('INSERT INTO staff (id, merchant_id, branch_id, name, phone, role, pin_hash, pin_lookup, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, name, role, branch_id, active',
     [id(), req.merchantId, b.branchId || null, b.name, b.phone ? normPhone(b.phone) : null, b.role, await bcrypt.hash(pin, 10), pinLookup(req.merchantId, pin), b.active]);
@@ -305,8 +320,10 @@ r.post('/staff', requireOwner, ah(async (req, res) => {
 }));
 r.put('/staff/:id', requireOwner, ah(async (req, res) => {
   const b = parse(zStaff, req.body);
-  const row = await one('UPDATE staff SET name=$1, phone=$2, role=$3, branch_id=$4, active=$5 WHERE id=$6 AND merchant_id=$7 RETURNING id, name, role, branch_id, active',
-    [b.name, b.phone ? normPhone(b.phone) : null, b.role, b.branchId || null, b.active, req.params.id, req.merchantId]);
+  const cur = await one('SELECT active FROM staff WHERE id = $1 AND merchant_id = $2', [req.params.id, req.merchantId]);
+  if (cur && !cur.active && b.active) await checkLimit(req.merchantId, 'staff', (await one('SELECT count(*)::int AS n FROM staff WHERE merchant_id = $1 AND active', [req.merchantId])).n);
+  const row = await one('UPDATE staff SET name=$1, phone=$2, role=$3, branch_id=$4, active=$5, permissions = CASE WHEN $8::boolean THEN $9::jsonb ELSE permissions END WHERE id=$6 AND merchant_id=$7 RETURNING id, name, role, branch_id, active, permissions',
+    [b.name, b.phone ? normPhone(b.phone) : null, b.role, b.branchId || null, b.active, req.params.id, req.merchantId, b.permissions !== undefined, b.permissions ? JSON.stringify(b.permissions) : null]);
   if (!row) throw new HttpError(404, 'not_found');
   res.json({ staff: row });
 }));
@@ -377,7 +394,7 @@ r.delete('/customers/:id', requireOwner, ah(async (req, res) => {
 }));
 
 /** Import members from CSV rows already parsed in the browser: [{name, phone, birthday?, points?, stamps?, tags?}] */
-r.post('/customers/import', requireOwner, ah(async (req, res) => {
+r.post('/customers/import', F('export'), requireOwner, ah(async (req, res) => {
   const b = parse(z.object({ rows: z.array(z.object({ name: z.string().trim().min(1).max(60), phone: z.string().max(30), birthday: z.string().max(10).optional().nullable(),
     points: z.coerce.number().int().min(0).max(1000000).optional(), stamps: z.coerce.number().int().min(0).max(19).optional(), tags: z.string().max(200).optional().nullable() })).min(1).max(2000) }), req.body);
   let added = 0, skipped = 0; const errors = [];
@@ -394,7 +411,7 @@ r.post('/customers/import', requireOwner, ah(async (req, res) => {
   res.json({ added, skipped, errors });
 }));
 
-r.post('/customers/:id/coupon', requireOwner, ah(async (req, res) => {
+r.post('/customers/:id/coupon', F('coupons'), requireOwner, ah(async (req, res) => {
   const b = parse(zCoupon, req.body);
   const c = await one('SELECT id FROM customers WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
   if (!c) throw new HttpError(404, 'not_found');
@@ -406,7 +423,7 @@ r.post('/customers/:id/adjust', ah(async (req, res) => {
   res.json(await adjustCustomer(req.merchantId, { customerId: req.params.id, ...b }));
 }));
 
-r.post('/customers/:id/whatsapp', ah(async (req, res) => {
+r.post('/customers/:id/whatsapp', F('campaigns'), ah(async (req, res) => {
   const b = parse(z.object({ text: z.string().trim().min(2).max(700) }), req.body);
   const c = await one('SELECT * FROM customers WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
   if (!c) throw new HttpError(404, 'not_found');
@@ -414,7 +431,7 @@ r.post('/customers/:id/whatsapp', ah(async (req, res) => {
   res.json(await sendWhatsapp({ merchant: m, customers: [{ ...c, whatsapp_opt_in: true }], text: b.text }));
 }));
 
-r.get('/customers.csv', ah(async (req, res) => {
+r.get('/customers.csv', F('export'), ah(async (req, res) => {
   const rows = await q('SELECT name, phone, tier, points, stamps, rewards, visits, total_spent, last_visit_at, joined_at FROM customers WHERE merchant_id=$1 ORDER BY joined_at', [req.merchantId]);
   const esc = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -432,7 +449,7 @@ const zCampaign = z.object({
   message: z.string().trim().max(500).optional().nullable(), sendWallet: z.boolean().default(true), sendWhatsapp: z.boolean().default(false)
 });
 
-r.get('/campaigns', ah(async (req, res) => {
+r.get('/campaigns', F('campaigns'), ah(async (req, res) => {
   res.json({ campaigns: await q(`SELECT k.*,
       (SELECT count(*)::int FROM transactions t WHERE t.campaign_id = k.id) AS uses,
       (SELECT count(DISTINCT t.customer_id)::int FROM transactions t WHERE t.campaign_id = k.id) AS customers,
@@ -440,19 +457,19 @@ r.get('/campaigns', ah(async (req, res) => {
       (SELECT count(*)::int FROM messages m WHERE m.campaign_id = k.id) AS messages
     FROM campaigns k WHERE k.merchant_id = $1 ORDER BY k.created_at DESC`, [req.merchantId]) });
 }));
-r.post('/campaigns', ah(async (req, res) => {
+r.post('/campaigns', F('campaigns'), ah(async (req, res) => {
   const b = parse(zCampaign, req.body);
   res.status(201).json({ campaign: await one(`INSERT INTO campaigns (id, merchant_id, name, kind, multiplier, bonus_stamps, audience, weekdays, start_hour, end_hour, starts_at, ends_at, message, send_wallet, send_whatsapp)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,coalesce($11::timestamptz, now()),$12,$13,$14,$15) RETURNING *`,
     [id(), req.merchantId, b.name, b.kind, b.multiplier, b.bonusStamps, b.audience, b.weekdays, b.startHour ?? null, b.endHour ?? null, b.startsAt || null, b.endsAt || null, b.message || null, b.sendWallet, b.sendWhatsapp]) });
 }));
-r.post('/campaigns/:id/status', ah(async (req, res) => {
+r.post('/campaigns/:id/status', F('campaigns'), ah(async (req, res) => {
   const b = parse(z.object({ status: z.enum(['active', 'paused', 'ended']) }), req.body);
   const row = await one('UPDATE campaigns SET status=$1 WHERE id=$2 AND merchant_id=$3 RETURNING *', [b.status, req.params.id, req.merchantId]);
   if (!row) throw new HttpError(404, 'not_found');
   res.json({ campaign: row });
 }));
-r.post('/campaigns/:id/send', ah(async (req, res) => {
+r.post('/campaigns/:id/send', F('campaigns'), ah(async (req, res) => {
   const k = await one('SELECT * FROM campaigns WHERE id=$1 AND merchant_id=$2', [req.params.id, req.merchantId]);
   if (!k) throw new HttpError(404, 'not_found');
   if (!k.message) throw new HttpError(400, 'no_message', 'اكتب نص الرسالة أولاً');
@@ -471,7 +488,8 @@ r.post('/assistant', ah(async (req, res) => {
   res.json(await askAssistant(req.merchantId, b.question, m.name));
 }));
 r.get('/integrations', ah(async (req, res) => {
-  res.json({ apple: appleReady(), google: googleReady(), whatsapp: whatsappReady(), ai: Boolean(config.anthropicKey) });
+  const ai = await aiSettings();
+  res.json({ apple: appleReady(), google: googleReady(), whatsapp: whatsappReady(), ai: ai.configured && ai.enabled && req.ent.ai.enabled });
 }));
 
 export default r;

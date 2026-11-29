@@ -214,7 +214,11 @@ function Assistant() {
   const [busy, setBusy] = useState(false);
   const ask = async (e) => {
     e.preventDefault(); if (!qText.trim()) return; setBusy(true);
-    try { setAns(await api.post('/api/console/assistant', { question: qText })); } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
+    try {
+      const st = await api.get('/api/ai/status').catch(() => null);
+      if (st && st.ok) { window.dispatchEvent(new CustomEvent('talla-ask', { detail: qText })); setQ(''); return; }
+      setAns(await api.post('/api/console/assistant', { question: qText }));
+    } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
   };
   return (
     <form onSubmit={ask} style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -223,7 +227,7 @@ function Assistant() {
         <input id="ask" className="input" placeholder="مثال: كيف أرجّع العملاء المنقطعين؟" value={qText} onChange={(e) => setQ(e.target.value)} />
         <button className="btn btn-sun" disabled={busy}>{busy ? '…' : 'اسأل'}</button>
       </div>
-      {ans && <div style={{ background: 'var(--teal-xl)', borderRadius: 16, padding: 14, whiteSpace: 'pre-wrap', fontSize: 14 }}>{ans.answer}{!ans.ai && <div className="hint" style={{ marginTop: 6 }}>إجابة من القواعد الذكية. أضف مفتاح Claude في الإعدادات لإجابات أعمق.</div>}</div>}
+      {ans && <div style={{ background: 'var(--teal-xl)', borderRadius: 16, padding: 14, whiteSpace: 'pre-wrap', fontSize: 14 }}>{ans.answer}{!ans.ai && <div className="hint" style={{ marginTop: 6 }}>إجابة من القواعد الذكية. المساعد الذكي الكامل يفعّله مدير المنصة لباقتك.</div>}</div>}
     </form>
   );
 }

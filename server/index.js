@@ -15,6 +15,9 @@ import { HttpError } from './lib/util.js';
 import { expirePoints } from './lib/extras.js';
 import { sweep } from './lib/automations.js';
 import v1Routes from './routes/v1.js';
+import adminRoutes from './routes/admin.js';
+import aiRoutes from './routes/ai.js';
+import { bootstrapAdmin } from './lib/platform.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'web', 'dist');
@@ -49,6 +52,8 @@ app.use('/api/console', consoleRoutes);
 app.use('/api/staff', staffRoutes);
 app.use('/api/public', publicRoutes);
 app.use('/api/v1', v1Routes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/ai', aiRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
 
 if (fs.existsSync(dist)) {
@@ -64,7 +69,10 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: known ? err.code : status === 400 ? 'bad_json' : 'server_error', message: known ? err.message : 'حدث خطأ غير متوقع. حاول مرة أخرى.' });
 });
 
-app.listen(config.port, () => console.log('Talla listening on :' + config.port));
+app.listen(config.port, () => {
+  console.log('Talla listening on :' + config.port);
+  bootstrapAdmin().catch((e) => console.error('admin bootstrap failed', e.message));
+});
 
 // Background: clear points of long-inactive members (when a shop turns expiry on), hourly.
 const runExpiry = () => expirePoints().then((n) => { if (n) console.log('expired points for ' + n + ' members'); }).catch((e) => console.error('expiry', e.message));

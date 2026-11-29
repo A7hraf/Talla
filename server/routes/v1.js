@@ -6,6 +6,7 @@ import { one, q } from '../db.js';
 import { ah, parse, HttpError, normPhone, zMoney } from '../lib/util.js';
 import { findCustomer, getProgram, cardView, recordVisit, redeemReward, createCustomer } from '../lib/cards.js';
 import { findApiKey, afterVisit, afterJoin, emit } from '../lib/automations.js';
+import { shopEntitlements } from '../lib/platform.js';
 
 const r = Router();
 r.use(rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false }));
@@ -14,6 +15,9 @@ r.use(ah(async (req, res, next) => {
   const row = await findApiKey(key);
   if (!row) throw new HttpError(401, 'unauthorized', 'Missing or invalid API key');
   req.merchantId = row.merchant_id; req.apiKey = row;
+  const ent = await shopEntitlements(row.merchant_id);
+  if (ent.status === 'suspended') return res.status(403).json({ error: 'suspended' });
+  if (!ent.features.api) return res.status(403).json({ error: 'feature_off', message: 'API access is not enabled for this business' });
   next();
 }));
 

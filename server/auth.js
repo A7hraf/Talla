@@ -44,3 +44,10 @@ export function requireStaffOrUser(req, res, next) {
   if (!s || (s.kind !== 'staff' && s.kind !== 'user')) return res.status(401).json({ error: 'unauthorized' });
   req.session = s; req.merchantId = s.mid; next();
 }
+
+/** Platform owner (system admin). */
+export function requireAdmin(req, res, next) {
+  const s = readSession(req);
+  if (!s || s.kind !== 'admin') return res.status(401).json({ error: 'unauthorized' });
+  req.session = s; req.adminId = s.aid; next();
+}

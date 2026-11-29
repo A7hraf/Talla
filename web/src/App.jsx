@@ -20,6 +20,7 @@ import Settings from './pages/console/Settings.jsx';
 import Cashier from './pages/staff/Cashier.jsx';
 import Join from './pages/public/Join.jsx';
 import CardPage from './pages/public/CardPage.jsx';
+import Admin, { AdminLogin, AdminSetup } from './pages/admin/Admin.jsx';
 
 const SessionCtx = createContext(null);
 export const useSession = () => useContext(SessionCtx);
@@ -53,6 +54,9 @@ export default function App() {
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="/staff" element={<Cashier />} />
+        <Route path="/admin" element={<Admin />} />
+        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/admin/setup" element={<AdminSetup />} />
         <Route path="/j/:slug" element={<Join />} />
         <Route path="/c/:token" element={<CardPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

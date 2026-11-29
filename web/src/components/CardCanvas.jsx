@@ -159,7 +159,7 @@ export function ElementBody({ el, st, card, merchant, ctx, qrSrc, edit }) {
 /** Position + box of one element in card units. */
 export function elStyle(el, H) {
   return { position: 'absolute', left: el.x + '%', top: (el.y / H) * 100 + '%', width: el.w + '%', height: (el.h / H) * 100 + '%', opacity: el.opacity, display: 'flex', alignItems: 'center',
-    justifyContent: el.align === 'center' ? 'center' : el.align === 'left' ? 'flex-start' : 'flex-end' };
+    justifyContent: el.align === 'center' ? 'center' : el.align === 'left' ? 'flex-start' : 'flex-end', ...(el.rot ? { transform: 'rotate(' + el.rot + 'deg)' } : null) };
 }
 
 /** A card drawn from its free layout: material, frame, then every element where the shop put it. */

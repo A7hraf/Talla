@@ -24,8 +24,25 @@ function Stage({ canvas, side, sel, setSel, onChange, onStart, H, width, childre
   const begin = (e, el, mode) => {
     if (e.button !== undefined && e.button !== 0) return;
     e.stopPropagation(); e.preventDefault();
-    setSel(el.id); onStart();
+    const wasSel = sel === el.id;
+    setSel(el.id);
     const rect = ref.current.getBoundingClientRect(), k = 100 / rect.width;
+    const pt = { x: (e.clientX - rect.left) * k, y: (e.clientY - rect.top) * k };
+    let moved = false;
+    if (el.locked) return;
+    onStart();
+    if (mode === 'rot') {
+      const cx = rect.left + ((el.x + el.w / 2) / k), cy = rect.top + ((el.y + el.h / 2) / k);
+      const mv = (ev) => {
+        let a = Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180 / Math.PI + 90;
+        if (a > 180) a -= 360;
+        if (!ev.altKey) { const s = Math.round(a / 15) * 15; if (Math.abs(s - a) < 4) a = s; }
+        onChange(el.id, { rot: Math.round(a) });
+      };
+      const done = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', done); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', done);
+      return;
+    }
     const s0 = { px: e.clientX, py: e.clientY, x: el.x, y: el.y, w: el.w, h: el.h };
     const others = els.filter((o) => o.id !== el.id && !o.hidden);
     const xs = [0, 4, 50, 96, 100, ...others.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w])];
@@ -38,12 +55,16 @@ function Stage({ canvas, side, sel, setSel, onChange, onStart, H, width, childre
     };
     const move = (ev) => {
       const dx = (ev.clientX - s0.px) * k, dy = (ev.clientY - s0.py) * k, free = ev.altKey;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 0.6) return;
+      moved = true;
       let { x, y, w, h } = s0;
       const g = [];
       if (mode === 'move') {
         x = s0.x + dx; y = s0.y + dy;
         const sx = snap1([x, x + w / 2, x + w], xs, free), sy = snap1([y, y + h / 2, y + h], ys, free);
         x += sx.d; y += sy.d; if (sx.g != null) g.push({ x: sx.g }); if (sy.g != null) g.push({ y: sy.g });
+        // never lose an element off the card: keep a sliver inside so it can be grabbed back
+        x = Math.min(97, Math.max(Math.max(-20, 3 - w), x)); y = Math.min(Math.min(170, H - 3), Math.max(Math.max(-20, 3 - h), y));
       } else {
         if (mode.includes('l')) { w = Math.max(2, s0.w - dx); x = s0.x + s0.w - w; }
         if (mode.includes('r')) w = Math.max(2, s0.w + dx);
@@ -60,7 +81,14 @@ function Stage({ canvas, side, sel, setSel, onChange, onStart, H, width, childre
       setGuides(g);
       onChange(el.id, { x: r(x), y: r(y), w: r(w), h: r(h) });
     };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setGuides([]); };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setGuides([]);
+      // clicking an already-selected element again picks the one under it, so stacked items are always reachable
+      if (!moved && wasSel && mode === 'move') {
+        const under = [...els].reverse().filter((o) => !o.hidden && pt.x >= o.x && pt.x <= o.x + o.w && pt.y >= o.y && pt.y <= o.y + o.h);
+        if (under.length > 1) { const i = under.findIndex((o) => o.id === el.id); setSel(under[(i + 1) % under.length].id); }
+      }
+    };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
   return (
@@ -69,10 +97,12 @@ function Stage({ canvas, side, sel, setSel, onChange, onStart, H, width, childre
         {children}
         <div className="cv-overlay" aria-hidden="true">
           {els.map((el) => (
-            <div key={el.id} className={'cv-hit' + (sel === el.id ? ' on' : '') + (el.hidden ? ' hid' : '')}
-              style={{ left: el.x + '%', top: (el.y / H) * 100 + '%', width: el.w + '%', height: (el.h / H) * 100 + '%' }}
+            <div key={el.id} data-el={el.type} className={'cv-hit' + (sel === el.id ? ' on' : '') + (el.hidden ? ' hid' : '') + (el.locked ? ' locked' : '') + (el.h < 3 || el.w < 5 ? ' thin' : '')}
+              style={{ left: el.x + '%', top: (el.y / H) * 100 + '%', width: el.w + '%', height: (el.h / H) * 100 + '%', zIndex: sel === el.id ? 5 : undefined, transform: el.rot ? 'rotate(' + el.rot + 'deg)' : undefined }}
               onPointerDown={(e) => begin(e, el, 'move')}>
-              {sel === el.id && ['tl', 'tr', 'bl', 'br', 't', 'b', 'l', 'r'].map((m) => <span key={m} className={'cv-h cv-h-' + m} onPointerDown={(e) => begin(e, el, m)} />)}
+              {sel === el.id && !el.locked && (el.h < 3 ? ['l', 'r'] : el.w < 5 ? ['t', 'b'] : ['tl', 'tr', 'bl', 'br', 't', 'b', 'l', 'r']).map((m) => <span key={m} className={'cv-h cv-h-' + m} onPointerDown={(e) => begin(e, el, m)} />)}
+              {sel === el.id && !el.locked && <span className="cv-rot" title="اسحب للتدوير (Alt لإيقاف الالتقاط كل 15°)" onPointerDown={(e) => begin(e, el, 'rot')} />}
+              {el.locked && sel === el.id && <span className="cv-lockb"><Icon name="lock" size={11} /></span>}
             </div>
           ))}
           {guides.map((g, i) => <div key={i} className="cv-guide" style={g.x != null ? { left: g.x + '%', top: 0, bottom: 0, width: 1 } : { top: (g.y / H) * 100 + '%', left: 0, right: 0, height: 1 }} />)}
@@ -248,11 +278,11 @@ export default function LayoutEditor({ design, setCanvas, style, card, merchant,
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
       if (!selected) return;
       if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(selected.id); return; }
-      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(selected.id); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !selected.locked) { e.preventDefault(); remove(selected.id); return; }
       if (e.key === 'Escape') { setSel(null); return; }
       const st = e.shiftKey ? 5 : 0.5;
       const mv = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
-      if (mv) { e.preventDefault(); updateEl(selected.id, { x: selected.x + mv[0], y: selected.y + mv[1] }, 'nudge' + selected.id); }
+      if (mv && !selected.locked) { e.preventDefault(); updateEl(selected.id, { x: selected.x + mv[0], y: selected.y + mv[1] }, 'nudge' + selected.id); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -309,18 +339,28 @@ export default function LayoutEditor({ design, setCanvas, style, card, merchant,
                   <button className="icon-btn sm" title="إلى الأمام" aria-label="إلى الأمام" onClick={() => reorder(selected.id, 1)}><Icon name="up" size={15} /></button>
                   <button className="icon-btn sm" title="إلى الخلف" aria-label="إلى الخلف" onClick={() => reorder(selected.id, -1)}><Icon name="down" size={15} /></button>
                   <button className="icon-btn sm" title={selected.hidden ? 'أظهر' : 'أخفِ'} aria-label="إخفاء" onClick={() => updateEl(selected.id, { hidden: !selected.hidden }, 'h')}><Icon name={selected.hidden ? 'eyeOff' : 'eye'} size={15} /></button>
-                  <button className="icon-btn sm danger" title="احذف (Delete)" aria-label="احذف" onClick={() => remove(selected.id)}><Icon name="trash" size={15} /></button>
+                  <button className="icon-btn sm" title={selected.locked ? 'فك القفل' : 'اقفل مكانه'} aria-label="قفل" aria-pressed={selected.locked} onClick={() => updateEl(selected.id, { locked: !selected.locked }, 'lk')}><Icon name={selected.locked ? 'lock' : 'unlock'} size={15} /></button>
+                  <button className="icon-btn sm danger" title="احذف (Delete)" aria-label="احذف" disabled={selected.locked} onClick={() => remove(selected.id)}><Icon name="trash" size={15} /></button>
                 </div>
               </div>
+              {!selected.locked && (
+                <div className="cv-align">
+                  <button type="button" title="وسط أفقي" onClick={() => updateEl(selected.id, { x: (100 - selected.w) / 2 }, 'al')}><Icon name="alignC" size={15} />توسيط أفقي</button>
+                  <button type="button" title="وسط عمودي" onClick={() => updateEl(selected.id, { y: (H - selected.h) / 2 }, 'al')}><Icon name="alignM" size={15} />توسيط عمودي</button>
+                  <button type="button" title="ملء العرض" onClick={() => updateEl(selected.id, { x: 6, w: 88 }, 'al')}>↔ بعرض البطاقة</button>
+                  <button type="button" title="تدوير" onClick={() => updateEl(selected.id, { rot: selected.rot ? 0 : -90 }, 'al')}><Icon name="rotate" size={15} />{selected.rot ? 'بدون تدوير' : 'تدوير 90°'}</button>
+                </div>
+              )}
               <Props el={selected} up={(patch) => updateEl(selected.id, patch, 'p' + selected.id + Object.keys(patch).join())} style={style} design={design} side={side} labels={labels} fieldOptions={fieldOptions} />
             </div>
-          ) : <p className="hint" style={{ padding: '0 4px' }}>اضغط أي عنصر على البطاقة لتحريكه وتعديله. اسحب الزوايا لتغيير الحجم، واضغط Alt أثناء السحب لإيقاف المحاذاة التلقائية.</p>}
+          ) : <p className="hint" style={{ padding: '0 4px' }}>اضغط أي عنصر على البطاقة لتحريكه وتعديله. اسحب الزوايا لتغيير الحجم، والدائرة العلوية للتدوير. اضغط العنصر المحدد مرة أخرى لاختيار ما تحته، واضغط Alt أثناء السحب لإيقاف المحاذاة التلقائية. اقفل العناصر الثابتة (كالخلفية) حتى لا تتحرك بالخطأ.</p>}
           <div className="cv-group">
             <span className="cv-group-t"><Icon name="layers" size={15} /> طبقات {side === 'front' ? 'الوجه' : 'الخلف'}</span>
             <ol className="cv-layers">
               {[...canvas[side]].reverse().map((el) => (
                 <li key={el.id} className={sel === el.id ? 'on' : ''}>
                   <button type="button" onClick={() => setSel(el.id)}>{elName(el, labels)}</button>
+                  <button type="button" className="icon-btn sm" aria-label={el.locked ? 'فك القفل' : 'اقفل'} onClick={() => updateEl(el.id, { locked: !el.locked }, 'lk')}><Icon name={el.locked ? 'lock' : 'unlock'} size={14} /></button>
                   <button type="button" className="icon-btn sm" aria-label={el.hidden ? 'أظهر' : 'أخفِ'} onClick={() => updateEl(el.id, { hidden: !el.hidden }, 'h')}><Icon name={el.hidden ? 'eyeOff' : 'eye'} size={14} /></button>
                 </li>
               ))}

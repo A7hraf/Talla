@@ -49,7 +49,8 @@ export function cleanElement(e, customIds = new Set()) {
     size: num(e.size, 1, 30, 3.6), weight: pick(Number(e.weight), [300, 400, 600, 800], 400), font: e.font && FONT_KEYS.includes(e.font) ? e.font : '',
     color: color(e.color, 'fg'), labelColor: color(e.labelColor, 'label'), align: pick(e.align, ['right', 'center', 'left'], 'right'),
     track: num(e.track, 0, 0.5, 0), box: pick(e.box, Object.keys(BOX_STYLES), 'none'), boxColor: color(e.boxColor, 'fg'), radius: num(e.radius, 0, 50, 8),
-    opacity: num(e.opacity, 0.05, 1, 1), hidden: e.hidden === true
+    opacity: num(e.opacity, 0.05, 1, 1), hidden: e.hidden === true, locked: e.locked === true,
+    rot: Math.round(num(e.rot, -180, 180, 0))
   };
   if (e.type === 'field') { if (!fieldOk(e.field)) return null; o.field = e.field; o.label = e.label !== false; o.labelText = typeof e.labelText === 'string' ? e.labelText.slice(0, 30) : ''; }
   if (e.type === 'list') { o.fields = (Array.isArray(e.fields) ? e.fields : []).filter((f, i, a) => fieldOk(f) && a.indexOf(f) === i).slice(0, 14); o.label = e.label !== false; }

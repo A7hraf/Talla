@@ -5,12 +5,40 @@ import { ErrorBox, Icon, Logo, Spinner, StampDots, useLoad, useToast } from '../
 import WalletPass, { FlipHint } from '../../components/WalletPass.jsx';
 import Tilt from '../../components/Tilt.jsx';
 import { n, omr, TX_LABEL, date, leftText, countUnit } from '../../fmt.js';
+import { FINISHES } from '../../../../shared/materials.js';
 
 export default function CardPage() {
   const { token } = useParams();
   const toast = useToast();
   const d = useLoad(() => api.get('/api/public/card/' + token), [token]);
   const [side, setSide] = useState('front');
+  const [moment, setMoment] = useState(null);
+  // Live card: while the page is open, a stamp added at the till appears here within seconds, with a little ceremony.
+  useEffect(() => {
+    if (!d.data) return undefined;
+    let busy = false;
+    const tick = async () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        const next = await api.get('/api/public/card/' + token);
+        const a = d.data.card, b = next.card;
+        const changed = a.stamps !== b.stamps || a.rewards !== b.rewards || a.points !== b.points || a.tier !== b.tier || a.cashback !== b.cashback;
+        if (changed) {
+          const order = ((next.levels && next.levels.list) || []).map((t) => t.key);
+          const ev = b.rewards > a.rewards ? { kind: 'reward', text: b.rewardText }
+            : a.tier !== b.tier && order.indexOf(b.tier) > order.indexOf(a.tier) ? { kind: 'level', text: b.tierName }
+            : b.stamps > a.stamps ? { kind: 'stamp', n: b.stamps - a.stamps, left: b.stampsRequired - b.stamps }
+            : b.points > a.points ? { kind: 'points', n: b.points - a.points } : null;
+          d.setData(next);
+          if (ev) setMoment({ ...ev, id: Date.now() });
+        }
+      } catch { /* offline for a moment: try again next tick */ } finally { busy = false; }
+    };
+    const t = setInterval(tick, 6000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick); };
+  }, [d.data, token]); // eslint-disable-line react-hooks/exhaustive-deps
   if (d.error) return <div className="public"><div className="wrap"><ErrorBox text={d.error} /></div></div>;
   if (!d.data) return <Spinner />;
   const { merchant, card, history, wallet, feedbackAsk, referral, birthdayStamps, design, branches, rewardsMenu = [], coupons = [], pointsExpireInDays, challenge, levels } = d.data;
@@ -21,7 +49,8 @@ export default function CardPage() {
   const remaining = card.stampsRequired - card.stamps;
   return (
     <div className="public">
-      {card.rewards > 0 && <Confetti />}
+      {card.rewards > 0 && !moment && <Confetti />}
+      {moment && <Moment key={moment.id} ev={moment} style={card.style} onDone={() => setMoment(null)} />}
       <div className="wrap">
         <div className="center" style={{ flexDirection: 'column', gap: 8 }}><Tilt><WalletPass merchant={merchant} style={card.style} design={design} card={card} width={380} side={side} branches={branches} link={window.location.href} qrSrc={'/api/public/card/' + token + '/qr.svg'} /></Tilt><FlipHint side={side} onClick={() => setSide(side === 'front' ? 'back' : 'front')} /></div>
         <div className="grid-2 keep2">
@@ -210,6 +239,29 @@ function Confetti() {
       {Array.from({ length: 44 }, (_, i) => (
         <i key={i} style={{ left: ((i * 37) % 100) + '%', background: cols[i % 5], animationDelay: ((i * 53) % 900) / 1000 + 's', animationDuration: 2.2 + ((i * 29) % 14) / 10 + 's', transform: 'rotate(' + i * 33 + 'deg)' }} />
       ))}
+    </div>
+  );
+}
+
+/** The moment a stamp lands: a metal medal presses onto the screen, then the news in one line. */
+function Moment({ ev, style, onDone }) {
+  const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  useEffect(() => {
+    try { if (navigator.vibrate) navigator.vibrate(ev.kind === 'reward' ? [40, 60, 40, 60, 120] : [35]); } catch { /* no haptics */ }
+    const t = setTimeout(onDone, ev.kind === 'reward' || ev.kind === 'level' ? 4200 : 2600);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const finish = (FINISHES[style.finish] || FINISHES.gold).medal;
+  const icon = ev.kind === 'level' ? 'crown' : ev.kind === 'reward' ? 'gift' : style.stampIcon || 'star';
+  const title = { stamp: ev.n > 1 ? '+' + ev.n + ' أختام' : '+1 ختم', reward: 'مبروك! مكافأتك جاهزة', level: 'ترقّيت إلى ' + ev.text, points: '+' + n(ev.n) + ' نقطة' }[ev.kind];
+  const sub = { stamp: ev.left > 0 ? 'باقي ' + ev.left + ' وتحصل على مكافأتك' : 'اكتملت البطاقة!', reward: ev.text, level: 'مزايا جديدة بانتظارك', points: 'أُضيفت إلى رصيدك' }[ev.kind];
+  return (
+    <div className={'moment moment-' + ev.kind + (calm ? ' calm' : '')} role="status" aria-live="polite" onClick={onDone}>
+      {(ev.kind === 'reward' || ev.kind === 'level') && <Confetti />}
+      <div className="moment-card">
+        <div className="moment-stamp"><span className="moment-ring" /><img src={'/stamps/medal/' + finish + '/' + icon + '.png'} alt="" onError={(e) => { e.currentTarget.src = '/stamps/medal/gold/star.png'; }} /></div>
+        <b>{title}</b><span>{sub}</span>
+      </div>
     </div>
   );
 }

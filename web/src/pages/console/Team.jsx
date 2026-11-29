@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { api } from '../../api.js';
 import { ErrorBox, Field, Icon, Modal, Spinner, Switch, useLoad, useToast } from '../../ui.jsx';
 import { ago, n } from '../../fmt.js';
+import { STAFF_PERMS, STAFF_PERM_KEYS, ROLE_PERMS } from '../../../../shared/plans.js';
 
 export default function Team() {
   const toast = useToast();
   const br = useLoad(() => api.get('/api/console/branches'), []);
   const st = useLoad(() => api.get('/api/console/staff'), []);
+  const [permsFor, setPermsFor] = useState(null);
   const [branchForm, setBranchForm] = useState(null);
   const [staffForm, setStaffForm] = useState(null);
   const [pinShow, setPinShow] = useState(null);
@@ -52,7 +54,10 @@ export default function Team() {
         ))}
       </div>
       <section className="tile" style={{ padding: 0 }}>
-        <h2 style={{ padding: '20px 22px 4px' }}>الموظفون</h2>
+        <div className="row" style={{ justifyContent: 'space-between', padding: '20px 22px 4px', flexWrap: 'wrap', gap: 8 }}>
+          <h2>الموظفون</h2>
+          {st.data.limit != null && <span className={'chip ' + (st.data.active >= st.data.limit ? 'chip-coral' : 'chip-good')}>{st.data.active} من {st.data.limit} موظف في باقتك</span>}
+        </div>
         {st.data.staff.length === 0 ? <div className="empty"><img src="/img/members.png" alt="" width="110" /><h3>لا يوجد موظفون بعد</h3><p className="muted">أضف الكاشير ليحصل على رقم دخول خاص به.</p></div> : (
           <div className="table-wrap"><table className="tbl">
             <thead><tr><th>الموظف</th><th>الصلاحية</th><th>الفرع</th><th>عمليات اليوم</th><th>مفعّل</th><th><span className="sr">إجراءات</span></th></tr></thead>
@@ -63,13 +68,14 @@ export default function Team() {
                 <td><select className="select" style={{ height: 40, width: 150 }} aria-label={'فرع ' + s.name} value={s.branch_id || ''} onChange={(e) => saveStaff(s, { branchId: e.target.value || null })}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></td>
                 <td className="num">{n(s.today)}{s.flagged > 0 && <span className="chip chip-coral" style={{ marginRight: 8 }}>{s.flagged} مشبوه</span>}</td>
                 <td><Switch checked={s.active} onChange={(v) => saveStaff(s, { active: v })} label={'تفعيل ' + s.name} /></td>
-                <td><button className="btn btn-ghost btn-sm" onClick={() => setConfirmReset(s)}>رقم دخول جديد</button></td>
+                <td className="row" style={{ gap: 6 }}><button className="btn btn-soft btn-sm" onClick={() => setPermsFor(s)}><Icon name="shield" size={15} />الصلاحيات</button><button className="btn btn-ghost btn-sm" onClick={() => setConfirmReset(s)}>رقم دخول جديد</button></td>
               </tr>))}
             </tbody>
           </table></div>
         )}
       </section>
       {branchForm && <BranchForm b={branchForm} onClose={() => setBranchForm(null)} onSaved={() => { setBranchForm(null); br.reload(); }} />}
+      {permsFor && <PermsEditor s={permsFor} onClose={() => setPermsFor(null)} onSave={async (perms) => { await saveStaff(permsFor, { permissions: perms }); setPermsFor(null); }} />}
       {staffForm && <StaffForm branches={branches} onClose={() => setStaffForm(null)} onSaved={(r) => { setStaffForm(null); st.reload(); setPinShow({ name: r.staff.name, pin: r.pin }); }} />}
       {confirmReset && (
         <Modal title={'رقم دخول جديد لـ ' + confirmReset.name + '؟'} onClose={() => setConfirmReset(null)}>
@@ -136,6 +142,35 @@ function StaffForm({ branches, onClose, onSaved }) {
         </div>
         <div className="row"><button className="btn btn-primary">أضف وأنشئ رقم الدخول</button><button type="button" className="btn btn-ghost" onClick={onClose}>إلغاء</button></div>
       </form>
+    </Modal>
+  );
+}
+
+/** The owner picks exactly what an employee may do, on the cashier screen and with the assistant. */
+function PermsEditor({ s, onClose, onSave }) {
+  const [p, setP] = useState({ ...s.perms });
+  const groups = [...new Set(STAFF_PERM_KEYS.map((k) => STAFF_PERMS[k].group))];
+  const base = ROLE_PERMS[s.role] || ROLE_PERMS.cashier;
+  return (
+    <Modal title={'صلاحيات ' + s.name} onClose={onClose}>
+      <p className="hint" style={{ marginTop: -6 }}>تبدأ من صلاحيات دور «{s.role === 'manager' ? 'مدير فرع' : 'كاشير'}»، ويمكنك تغيير أي منها. المساعد الذكي يلتزم بها أيضاً: لا يرى الموظف عبر المساعد ما لا يراه بنفسه.</p>
+      <div className="perm-groups">
+        {groups.map((g) => (
+          <div key={g} className="perm-group">
+            <b>{g}</b>
+            {STAFF_PERM_KEYS.filter((k) => STAFF_PERMS[k].group === g).map((k) => (
+              <div key={k} className="perm-row">
+                <span>{STAFF_PERMS[k].name}{p[k] !== base[k] && <span className="hint"> (معدّلة)</span>}</span>
+                <Switch checked={Boolean(p[k])} onChange={(v) => setP({ ...p, [k]: v })} label={STAFF_PERMS[k].name} />
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn btn-primary" onClick={() => onSave(Object.fromEntries(STAFF_PERM_KEYS.filter((k) => p[k] !== base[k]).map((k) => [k, p[k]])))}>احفظ الصلاحيات</button>
+        <button className="btn btn-ghost" onClick={() => setP({ ...base })}>رجوع لصلاحيات الدور</button>
+      </div>
     </Modal>
   );
 }

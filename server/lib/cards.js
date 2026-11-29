@@ -1,6 +1,7 @@
 import { one, q, tx, id, token, shortCode } from '../db.js';
 import { HttpError } from './util.js';
 import { normalizeDesign, styleFor, storyFolder } from '../../shared/design.js';
+import { checkLimit } from './platform.js';
 import {
   sortedTiers, tierFor, nextTier, stampsRequired, pointsValue, stripIndex, metricValue, levelProgress, TIER_METRICS, metricOf,
   computeVisit, computePointsRedeem, computeCashbackRedeem, bestCampaign, DEFAULT_TIERS, addStamps, birthdayDue
@@ -48,6 +49,7 @@ export function cardView(c, program) {
 
 export async function createCustomer(merchantId, { name, phone, birthday = null, source = 'link', whatsappOptIn = true, ref = null }, c) {
   const run = async (cx) => {
+    await checkLimit(merchantId, 'customers', (await cx.one('SELECT count(*)::int AS n FROM customers WHERE merchant_id = $1', [merchantId])).n);
     const program = await getProgram(merchantId, cx);
     const referrer = ref ? await cx.one('SELECT id FROM customers WHERE merchant_id = $1 AND referral_code = $2', [merchantId, String(ref).toUpperCase()]) : null;
     const bonus = referrer ? program.referral_stamps : 0;

@@ -5,6 +5,7 @@ import { useSession } from '../../App.jsx';
 import { Field, Icon, Logo, MerchantBadge, Modal, Spinner, StampDots, useToast } from '../../ui.jsx';
 import { n, omr, TIER_CHIP, TX_LABEL, ago, leftText } from '../../fmt.js';
 import { Strip } from '../../components/WalletPass.jsx';
+import Assistant from '../../components/Assistant.jsx';
 
 export default function Cashier() {
   const { me } = useSession();
@@ -62,6 +63,10 @@ function Counter() {
   const [adding, setAdding] = useState(false);
   const [candidates, setCandidates] = useState(null);
   const [today, setToday] = useState(null);
+  const [access, setAccess] = useState({ perms: {}, features: {} });
+  useEffect(() => { api.get('/api/staff/me').then(setAccess).catch(() => {}); }, []);
+  const can = (k) => access.perms[k] !== false;
+  const has = (k) => access.features[k] !== false;
   const loadToday = () => api.get('/api/staff/today').then(setToday).catch(() => {});
   const [branches, setBranches] = useState([]);
   const [branchId, setBranchId] = useState(() => (me.user.kind === 'staff' ? me.user.branch_id : null) || localStorage.getItem('talla_branch') || '');
@@ -136,7 +141,7 @@ function Counter() {
           <input id="q" className="input ltr" autoComplete="off" inputMode="text" placeholder="رمز البطاقة، الهاتف، أو آخر 4 أرقام" value={query} onChange={(e) => setQuery(e.target.value)} />
           <button className="btn btn-soft" disabled={busy}>ابحث</button>
         </form>
-        <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}><Icon name="plus" size={16} />تسجيل عميل جديد</button>
+        {can('register') && <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}><Icon name="plus" size={16} />تسجيل عميل جديد</button>}
         {today && today.recent.length > 0 && !c && (
           <div><span className="label">خدمتهم اليوم</span><div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>{today.recent.map((x) => <button key={x.id} className="chip-btn" onClick={() => { setQuery(x.code); lookup(x.code); }}>{x.name}</button>)}</div></div>
         )}
@@ -179,19 +184,19 @@ function Counter() {
           {result && result.referrerName && (
             <div role="status" className="row pop" style={{ background: '#FFD9D2', borderRadius: 16, padding: '12px 14px' }}><Icon name="share" /><span>أول زيارة لصديق دعاه {result.referrerName}، وصل له ختم الهدية.</span></div>
           )}
-          <form onSubmit={visit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {can('visit') && <form onSubmit={visit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <Field label="مبلغ الفاتورة (ر.ع)" id="amt" hint={'يكسب ' + n(Math.floor((Number(amount) || 0) * found.program.pointsPerOmr * c.multiplier * (found.liveCampaign && found.liveCampaign.kind === 'multiplier' ? found.liveCampaign.multiplier : 1))) + ' نقطة + ختم. اتركه فارغاً لختم فقط.'}>
               <input id="amt" className="input ltr num" inputMode="decimal" placeholder="0.000" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ height: 56, fontSize: 22 }} />
             </Field>
             <div className="row quick-amt" style={{ flexWrap: 'wrap', gap: 6 }}>{[0.5, 1, 2, 5].map((v) => <button type="button" key={v} dir="ltr" className="chip-btn num" onClick={() => setAmount(String(Math.round(((Number(amount) || 0) + v) * 1000) / 1000))}>+{v}</button>)}{amount && <button type="button" className="chip-btn" onClick={() => setAmount('')}>مسح</button>}</div>
             <button className="btn btn-sun btn-lg btn-block" disabled={busy}>سجّل الزيارة</button>
-          </form>
+          </form>}
           <div className="grid-3">
-            <button className="btn btn-primary" disabled={!c.rewards || busy} onClick={() => setRedeem({ kind: 'reward' })}>اصرف المكافأة</button>
-            <button className="btn btn-soft" disabled={c.pointsValueOmr <= 0 || busy} onClick={() => setRedeem({ kind: 'points', max: c.pointsValueOmr })}>استبدل نقاط</button>
-            <button className="btn btn-soft" disabled={c.cashback <= 0 || busy} onClick={() => setRedeem({ kind: 'cashback', max: c.cashback })}>كاش باك</button>
+            {can('redeemReward') && <button className="btn btn-primary" disabled={!c.rewards || busy} onClick={() => setRedeem({ kind: 'reward' })}>اصرف المكافأة</button>}
+            {can('redeemPoints') && has('points') && <button className="btn btn-soft" disabled={c.pointsValueOmr <= 0 || busy} onClick={() => setRedeem({ kind: 'points', max: c.pointsValueOmr })}>استبدل نقاط</button>}
+            {can('redeemCashback') && has('cashback') && <button className="btn btn-soft" disabled={c.cashback <= 0 || busy} onClick={() => setRedeem({ kind: 'cashback', max: c.cashback })}>كاش باك</button>}
           </div>
-          {found.coupons && found.coupons.length > 0 && (
+          {can('redeemCoupon') && has('coupons') && found.coupons && found.coupons.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span className="label">كوبونات العميل</span>
               {found.coupons.map((k) => (
@@ -202,7 +207,7 @@ function Counter() {
               ))}
             </div>
           )}
-          {found.rewardsMenu && found.rewardsMenu.length > 0 && (
+          {can('redeemCatalog') && has('rewards') && found.rewardsMenu && found.rewardsMenu.length > 0 && (
             <div>
               <span className="label">قائمة المكافآت (بالنقاط)</span>
               <div className="menu-row">
@@ -232,6 +237,7 @@ function Counter() {
       {scan && <Scanner onClose={() => setScan(false)} onCode={(code) => { setScan(false); setQuery(code); lookup(code); }} />}
       {redeem && <RedeemModal kind={redeem.kind} max={redeem.max} item={redeem.reward || redeem.coupon} card={c} program={found.program} busy={busy} onClose={() => setRedeem(null)} onConfirm={(v) => doRedeem(redeem.kind, v)} />}
       {adding && <NewCustomer onClose={() => setAdding(false)} onDone={(card) => { setAdding(false); setQuery(card.code); lookup(card.code); }} />}
+      <Assistant variant="staff" />
     </div>
   );
 }
