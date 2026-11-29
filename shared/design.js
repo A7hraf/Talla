@@ -99,14 +99,18 @@ export const TEMPLATES = [
   { id: 'onyx', group: 'premium', name: 'أونكس', style: { layout: 'stamps', material: 'carbon', stampStyle: 'medal', finish: 'onyx', slotShape: 'circle', stampIcon: 'star', font: 'kufi', frame: 'corners', radius: 14, bg: '#111214', bg2: '#1E2024', fg: '#FFFFFF', label: '#B9A06A', accent: '#D9B36A', stampBg: '#17181B', stampBg2: '#0E0F11', slot: '#D9B36A', pattern: 'none' } },
   { id: 'white-marble', group: 'premium', name: 'رخام أبيض', style: { layout: 'stamps', material: 'marble', stampStyle: 'foil', finish: 'gold', slotShape: 'circle', stampIcon: 'flower', font: 'messiri', frame: 'none', radius: 18, bg: '#EFEDE8', fg: '#1E1E1E', label: '#8A7448', accent: '#B8913F', stampBg: '#F4F2EE', stampBg2: '#E6E2DA', slot: '#B8913F', pattern: 'none' } },
   { id: 'oman-dunes', group: 'premium', name: 'رمال عُمان', style: { layout: 'stamps', material: 'dunes', stampStyle: 'minimal', finish: 'champagne', slotShape: 'circle', stampIcon: 'dallah', font: 'messiri', frame: 'none', radius: 18, dim: 0.12, bg: '#B9773E', fg: '#FFFFFF', label: '#FFEBD2', accent: '#FFF4E2', stampBg: '#C88A50', stampBg2: '#9A5E2C', slot: '#FFF4E2', pattern: 'none' } },
-  { id: 'emerald', group: 'premium', name: 'زمردي', style: { layout: 'stamps', material: 'silk-emerald', stampStyle: 'seal', finish: 'gold', slotShape: 'circle', stampIcon: 'leaf', font: 'amiri', frame: 'double', radius: 16, bg: '#0B4234', fg: '#FFFFFF', label: '#BFE3D2', accent: '#E2C27A', stampBg: '#0E4E3E', stampBg2: '#083327', slot: '#B98A2E', pattern: 'none' } },
-  { id: 'burgundy', group: 'premium', name: 'عنابي', style: { layout: 'stamps', material: 'silk-burgundy', stampStyle: 'foil', finish: 'rose', slotShape: 'circle', stampIcon: 'perfume', font: 'messiri', frame: 'hairline', radius: 16, bg: '#4A0F1E', fg: '#FFF4EC', label: '#F0C6B5', accent: '#E8B5A4', stampBg: '#561426', stampBg2: '#3A0A17', slot: '#E8B5A4', pattern: 'none' } },
-  { id: 'navy-silk', group: 'premium', name: 'كحلي حريري', style: { layout: 'stamps', material: 'silk-navy', stampStyle: 'medal', finish: 'gold', slotShape: 'circle', stampIcon: 'moon', font: 'plex', frame: 'none', radius: 18, bg: '#121D35', fg: '#FFFFFF', label: '#B9C6E4', accent: '#D9B36A', stampBg: '#18264A', stampBg2: '#0E1628', slot: '#D9B36A', pattern: 'none' } },
+  { id: 'emerald', group: 'premium', name: 'زمردي', style: { layout: 'stamps', material: 'guilloche', bg2: '#062B21', stampStyle: 'seal', finish: 'gold', slotShape: 'circle', stampIcon: 'leaf', font: 'amiri', frame: 'double', radius: 16, bg: '#0B4234', fg: '#FFFFFF', label: '#BFE3D2', accent: '#E2C27A', stampBg: '#0E4E3E', stampBg2: '#083327', slot: '#B98A2E', pattern: 'none' } },
+  { id: 'burgundy', group: 'premium', name: 'عنابي', style: { layout: 'stamps', material: 'contour', bg2: '#2A0711', stampStyle: 'medal', finish: 'rose', slotShape: 'circle', stampIcon: 'perfume', font: 'messiri', frame: 'hairline', radius: 16, bg: '#4A0F1E', fg: '#FFF4EC', label: '#F0C6B5', accent: '#E8B5A4', stampBg: '#561426', stampBg2: '#3A0A17', slot: '#E8B5A4', pattern: 'none' } },
+  { id: 'navy-silk', group: 'premium', name: 'كحلي ملكي', style: { layout: 'stamps', material: 'brushed', bg2: '#0A1122', stampStyle: 'medal', finish: 'gold', slotShape: 'circle', stampIcon: 'moon', font: 'plex', frame: 'none', radius: 18, bg: '#121D35', fg: '#FFFFFF', label: '#B9C6E4', accent: '#D9B36A', stampBg: '#18264A', stampBg2: '#0E1628', slot: '#D9B36A', pattern: 'none' } },
   { id: 'arabesque', group: 'premium', name: 'جص عربي', style: { layout: 'stamps', material: 'arabesque', stampStyle: 'emboss', finish: 'champagne', slotShape: 'circle', stampIcon: 'incense', font: 'naskh', frame: 'none', radius: 16, bg: '#E9E1D3', fg: '#2B241B', label: '#7D6A4C', accent: '#A8813D', stampBg: '#EFE8DC', stampBg2: '#E2D8C6', slot: '#A8813D', pattern: 'none' } },
   { id: 'banknote', group: 'premium', name: 'ورقة نقدية', style: { layout: 'stamps', material: 'guilloche', stampStyle: 'minimal', finish: 'champagne', slotShape: 'circle', stampIcon: 'bean', font: 'kufi', frame: 'none', radius: 14, bg: '#0F3D3A', bg2: '#0A2A28', fg: '#F3EEE2', label: '#9FC9BF', accent: '#D9C79B', stampBg: '#12423F', stampBg2: '#0A2A28', slot: '#D9C79B', pattern: 'none' } },
   { id: 'letterpress', group: 'premium', name: 'ورق فاخر', style: { layout: 'stamps', material: 'linen', stampStyle: 'emboss', finish: 'champagne', slotShape: 'circle', stampIcon: 'karak', font: 'amiri', frame: 'hairline', radius: 12, bg: '#F4EFE4', fg: '#2A2218', label: '#8C7556', accent: '#A8813D', stampBg: '#F4EFE4', stampBg2: '#EAE2D2', slot: '#A8813D', pattern: 'none' } },
   { id: 'midnight-aurora', group: 'premium', name: 'منتصف الليل', style: { layout: 'stamps', material: 'aurora', stampStyle: 'minimal', finish: 'silver', slotShape: 'rounded', stampIcon: 'sparkle', font: 'tajawal', frame: 'none', radius: 20, bg: '#0B1020', bg2: '#141B33', fg: '#FFFFFF', label: '#A9B4D9', accent: '#9FB4FF', stampBg: '#121933', stampBg2: '#0B1020', slot: '#9FB4FF', pattern: 'none' } },
   { id: 'contour-sand', group: 'premium', name: 'كنتور رملي', style: { layout: 'stamps', material: 'contour', stampStyle: 'foil', finish: 'copper', slotShape: 'circle', stampIcon: 'croissant', font: 'almarai', frame: 'none', radius: 18, bg: '#EADBC4', bg2: '#E0CBAE', fg: '#3A2A16', label: '#8A6A42', accent: '#A86B3A', stampBg: '#EFE3D0', stampBg2: '#DCC6A6', slot: '#A86B3A', pattern: 'none' } },
+  { id: 'sadu', group: 'heritage', name: 'سدو', style: { layout: 'stamps', material: 'sadu', stampStyle: 'medal', finish: 'gold', slotShape: 'circle', stampIcon: 'dallah', font: 'messiri', frame: 'none', radius: 16, bg: '#5E1B17', bg2: '#3B0F0C', fg: '#FFF4E4', label: '#EBCB98', accent: '#E3B865', stampBg: '#6A221D', stampBg2: '#45120E', slot: '#E3B865', pattern: 'none' } },
+  { id: 'desert-night', group: 'heritage', name: 'ليل الصحراء', style: { layout: 'stamps', material: 'night', stampStyle: 'medal', finish: 'gold', slotShape: 'circle', stampIcon: 'moon', font: 'amiri', frame: 'hairline', radius: 18, bg: '#0A1330', bg2: '#1C2654', fg: '#FFFFFF', label: '#C3CCEF', accent: '#E8CF8B', stampBg: '#101B40', stampBg2: '#0A1330', slot: '#E8CF8B', pattern: 'none' } },
+  { id: 'mashrabiya', group: 'heritage', name: 'مشربية', style: { layout: 'stamps', material: 'mashrabiya', stampStyle: 'medal', finish: 'rose', slotShape: 'circle', stampIcon: 'incense', font: 'naskh', frame: 'none', radius: 16, bg: '#3A2517', bg2: '#20140C', fg: '#FFF1DC', label: '#E2C08F', accent: '#D9A25A', stampBg: '#432C1C', stampBg2: '#2A190F', slot: '#D9A25A', pattern: 'none' } },
+  { id: 'oman-sea', group: 'heritage', name: 'بحر عُمان', style: { layout: 'stamps', material: 'waves', stampStyle: 'medal', finish: 'silver', slotShape: 'circle', stampIcon: 'fish', font: 'plex', frame: 'none', radius: 20, bg: '#0D4F66', bg2: '#06263A', fg: '#FFFFFF', label: '#A9DFEA', accent: '#E8F7FA', stampBg: '#0F5A73', stampBg2: '#083247', slot: '#E8F7FA', pattern: 'none' } },
   { id: 'story-cafe', group: 'playful', name: 'قصة المقهى', style: { layout: 'story', theme: 'cups', ...PRESETS.teal } },
   { id: 'karak', group: 'playful', name: 'كرك وضيافة', style: { layout: 'story', theme: 'karak', ...PRESETS.sand, fg: '#3A2A14' } },
   { id: 'classic-ink', group: 'classic', name: 'ختم حبر كلاسيكي', style: { layout: 'stamps', stampStyle: 'ink', slotShape: 'circle', stampIcon: 'cup', pattern: 'none', ...PRESETS.paper } },
@@ -305,6 +309,10 @@ export function stripSvg(style, { stamps = 0, required = 10, rewards = 0 }, { im
     + foilGradient('foil' + u, style.finish || 'gold')
     + `<filter id="sh${u}" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="${(6 * sc + 1).toFixed(1)}" stdDeviation="${(7 * sc + 1).toFixed(1)}" flood-color="#000" flood-opacity=".28"/></filter>`
     + `<filter id="gray${u}"><feColorMatrix type="saturate" values="0"/></filter>`
+    + `<filter id="soft${u}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${(4 * sc + 1).toFixed(1)}"/></filter>`
+    + `<radialGradient id="glz${u}" cx=".34" cy=".26" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".35" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`
+    + `<radialGradient id="edge${u}" cx=".5" cy=".5" r=".5"><stop offset=".72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></radialGradient>`
+    + `<linearGradient id="well${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".25"/><stop offset=".5" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient>`
     + `<filter id="tintOn${u}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="a"/><feFlood flood-color="${pro ? (style.stampStyle === 'minimal' ? style.bg : fin.ink) : style.stampBg2}"/><feComposite in2="a" operator="in"/></filter>`
     + `<filter id="tintOff${u}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="a"/><feFlood flood-color="${pro ? acc : style.slot}"/><feComposite in2="a" operator="in"/></filter>`
     + `<filter id="inkf${u}" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="a"/>`
@@ -359,6 +367,7 @@ export function stripSvg(style, { stamps = 0, required = 10, rewards = 0 }, { im
       : lineIcon(iconKey(last), cx, cy, s_, attrs));
     const rot = ((i * 37) % 24) - 12;
     switch (style.stampStyle) {
+      case 'coin':   // coins are struck as real metal medals now
       case 'medal': {
         if (on) {
           const s_ = size * 1.32, fk = fin.medal || 'gold';
@@ -459,7 +468,24 @@ export function stripSvg(style, { stamps = 0, required = 10, rewards = 0 }, { im
         : `<image href="${href}" xlink:href="${href}" x="${cx - s / 2}" y="${cy - s / 2}" width="${s}" height="${s}" filter="url(#${on ? 'tintOn' : 'tintOff'}${u})" opacity="${on ? 1 : 0.4}"/>`);
       continue;
     }
-    // 3d and logo
+    if (style.stampStyle === '3d' && !lineFallback) {
+      // a glazed porcelain plate with a metal rim; the 3D object sits on it and breaks out of the frame
+      if (on) {
+        parts.push(`<ellipse cx="${cx}" cy="${(cy + R * 0.92).toFixed(1)}" rx="${(R * 0.78).toFixed(1)}" ry="${(R * 0.16).toFixed(1)}" fill="#000" opacity=".22" filter="url(#soft${u})"/>`
+          + `<path d="${path}" fill="${style.slot}"/><path d="${path}" fill="url(#glz${u})"/><path d="${path}" fill="url(#edge${u})"/>`
+          + `<path d="${path}" fill="none" stroke="url(#foil${u})" stroke-width="${sw(2.6)}"/>`
+          + `<path d="${shapePath(style.slotShape, cx, cy, R - 6 * sc)}" fill="none" stroke="#fff" stroke-width="${sw(1)}" opacity=".35"/>`);
+        const s3 = size * 0.9;
+        parts.push(`<image href="${href}" xlink:href="${href}" x="${(cx - s3 / 2).toFixed(1)}" y="${(cy - s3 / 2 - size * 0.05).toFixed(1)}" width="${s3.toFixed(1)}" height="${s3.toFixed(1)}" filter="url(#sh${u})"/>`);
+      } else {
+        parts.push(`<path d="${path}" fill="#000" opacity=".16"/><path d="${path}" fill="url(#well${u})"/>`
+          + `<path d="${path}" fill="none" stroke="url(#foil${u})" stroke-width="${sw(1.6)}" opacity=".4"/>`);
+        const s3 = size * 0.56;
+        parts.push(`<image href="${href}" xlink:href="${href}" x="${(cx - s3 / 2).toFixed(1)}" y="${(cy - s3 / 2).toFixed(1)}" width="${s3.toFixed(1)}" height="${s3.toFixed(1)}" opacity="${last ? 0.5 : 0.22}" filter="url(#gray${u})"/>`);
+      }
+      continue;
+    }
+    // logo (and 3d with a line icon)
     parts.push(`<path d="${path}" fill="${style.slot}" opacity="${on ? 0.96 : 0.14}"${on ? ` filter="url(#sh${u})"` : ''}/>`);
     if (!on) parts.push(`<path d="${shapePath(style.slotShape, cx, cy, R - 4 * sc)}" fill="none" stroke="${style.slot}" stroke-width="${sw(3)}" stroke-dasharray="${sw(10)} ${sw(9)}" opacity=".55"/>`);
     const s = size * (on ? 0.78 : 0.62) * (style.stampStyle === 'logo' && !last ? 0.82 : 1);

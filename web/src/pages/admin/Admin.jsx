@@ -194,7 +194,7 @@ function AiSettings() {
     <div className="admin-grid">
       <section className="tile span-3" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}><h2>نموذج الذكاء الاصطناعي</h2><div className="row" style={{ gap: 8 }}><span>{f.enabled ? 'مفعّل' : 'متوقف'}</span><Switch checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="تفعيل المساعد على المنصة" /></div></div>
-        <p className="muted">المساعد يعمل بنموذج مفتوح المصدر (Llama أو Qwen أو غيرهما) عبر أي خدمة متوافقة مع OpenAI، أو على خادمك عبر Ollama. المفتاح يُحفظ مشفّراً ولا يظهر مرة أخرى.</p>
+        <p className="muted">المساعد يعمل بنموذج مفتوح الأوزان (gpt-oss أو Qwen أو Llama أو غيرها) عبر أي خدمة متوافقة مع OpenAI، أو على خادمك عبر Ollama. المفتاح يُحفظ مشفّراً ولا يظهر مرة أخرى.</p>
         <div className="prov-grid">{Object.entries(P).map(([k, p]) => <button key={k} type="button" className="prov" aria-pressed={f.provider === k} onClick={() => pick(k)}><b>{p.name}</b><span className="hint ltr">{p.baseUrl || '—'}</span></button>)}</div>
         <div className="grid-2">
           <Field label="عنوان الخدمة (Base URL)" id="bu"><input id="bu" className="input ltr" value={f.baseUrl} onChange={(e) => setF({ ...f, baseUrl: e.target.value })} /></Field>

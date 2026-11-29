@@ -23,7 +23,7 @@ function IconThumb({ ic, pro }) {
   if (!pro && CLAY_ICONS.includes(ic)) return <img src={'/stamps/' + ic + '.png'} alt="" loading="lazy" />;
   return <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LINE_ICONS[ic] || '' }} />;
 }
-const GROUPS = [['premium', 'فاخرة'], ['classic', 'كلاسيكية'], ['playful', 'مرحة ثلاثية الأبعاد']];
+const GROUPS = [['premium', 'فاخرة'], ['heritage', 'هوية عُمانية'], ['classic', 'كلاسيكية'], ['playful', 'مرحة ثلاثية الأبعاد']];
 const FRAME_NAMES = { none: 'بدون', hairline: 'خط رفيع', double: 'خط مزدوج', corners: 'زوايا' };
 const PATTERN_NAMES = { none: 'بدون', dots: 'نقاط', islamic: 'نقش إسلامي', waves: 'أمواج', grid: 'مربعات', diamonds: 'معيّنات', sparkle: 'نجوم' };
 const STYLE_NAMES = { medal: 'ميدالية معدنية 3D', foil: 'رقائق معدنية', emboss: 'نقش بارز', seal: 'ختم شمعي', minimal: 'بسيط', logo: 'شعارك', '3d': 'مرح ثلاثي الأبعاد', ink: 'ختم حبر', coin: 'عملة كرتونية', flat: 'مسطّح' };
@@ -75,7 +75,7 @@ export default function DesignTab({ design, tiers, tierTab, setTierTab, editing,
           <p className="hint" style={{ marginBottom: 10 }}>خامة البطاقة كلها، والتشطيب المعدني للأختام والإطار، ونوع الخط.</p>
           <span className="label">الخامة</span>
           <div className="mat-grid">
-            {MATERIAL_KEYS.map((k) => (
+            {MATERIAL_KEYS.filter((k) => !MATERIALS[k].hidden || editing.material === k).map((k) => (
               <button key={k} type="button" className="mat-pick" aria-pressed={editing.material === k} onClick={() => setStyle(MATERIALS[k].suggest && editing.material !== k ? { material: k, ...MATERIALS[k].suggest, stampBg: MATERIALS[k].suggest.bg, stampBg2: MATERIALS[k].suggest.bg } : { material: k })}>
                 <MaterialThumb k={k} style={{ ...MAT_THUMB_STYLE, bg: editing.bg, bg2: editing.bg2 || editing.stampBg2, accent: editing.accent, label: editing.label }} /><span>{MATERIALS[k].name}{MATERIALS[k].photo ? ' ✦' : ''}</span>
               </button>

@@ -67,6 +67,10 @@ test('assistant tools: each person only gets what they may do', () => {
   assert.ok(a.includes('platform_overview') && !o.includes('platform_overview') && !c.includes('list_shops'));
   // the owner switches a cashier's history permission off: the assistant loses customer lookup too
   assert.ok(!toolsFor(cashier({ history: false })).includes('find_customers'));
+  // registering customers and paying out rewards follow the same cashier permissions
+  assert.ok(!toolsFor(cashier({ register: false, aiActions: true })).includes('add_customer'));
+  assert.ok(!toolsFor(cashier({ redeemReward: false, aiActions: true })).includes('redeem_reward'));
+  assert.ok(toolsFor(cashier({ redeemReward: true, aiActions: true })).includes('redeem_reward'));
   // assistant actions need their own permission
   assert.ok(!toolsFor(cashier({ aiActions: false })).includes('record_visit'));
   // the admin turns a capability or feature off for the shop: the tools go away

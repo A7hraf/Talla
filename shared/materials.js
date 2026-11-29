@@ -24,13 +24,17 @@ export const MATERIALS = {
   carbon: { name: 'كربون' },
   linen: { name: 'ورق كتّان' },
   aurora: { name: 'أضواء ناعمة' },
+  sadu: { name: 'نسيج السدو' },
+  night: { name: 'ليل الصحراء' },
+  mashrabiya: { name: 'مشربية' },
+  waves: { name: 'موج بحر عُمان' },
   dunes: { name: 'رمال عُمان', photo: true, dark: false, suggest: { bg: '#B9773E', fg: '#FFFFFF', label: '#FFE7C9', accent: '#FFE3B0' } },
   'marble-black': { name: 'رخام أسود', photo: true, dark: true, suggest: { bg: '#0E0E10', fg: '#F7F1E3', label: '#C9A55A', accent: '#D9B36A' } },
   marble: { name: 'رخام أبيض', photo: true, dark: false, suggest: { bg: '#EFEDE8', fg: '#1E1E1E', label: '#8A7448', accent: '#B8913F' } },
   titanium: { name: 'تيتانيوم', photo: true, dark: true, suggest: { bg: '#3B4048', fg: '#FFFFFF', label: '#C5CCD6', accent: '#E3E7EC' } },
-  'silk-emerald': { name: 'حرير زمردي', photo: true, dark: true, suggest: { bg: '#0B4234', fg: '#FFFFFF', label: '#BFE3D2', accent: '#E2C27A' } },
-  'silk-burgundy': { name: 'حرير عنابي', photo: true, dark: true, suggest: { bg: '#4A0F1E', fg: '#FFF4EC', label: '#F0C6B5', accent: '#E2C27A' } },
-  'silk-navy': { name: 'حرير كحلي', photo: true, dark: true, suggest: { bg: '#121D35', fg: '#FFFFFF', label: '#B9C6E4', accent: '#D9B36A' } },
+  'silk-emerald': { hidden: true, name: 'حرير زمردي', photo: true, dark: true, suggest: { bg: '#0B4234', fg: '#FFFFFF', label: '#BFE3D2', accent: '#E2C27A' } },
+  'silk-burgundy': { hidden: true, name: 'حرير عنابي', photo: true, dark: true, suggest: { bg: '#4A0F1E', fg: '#FFF4EC', label: '#F0C6B5', accent: '#E2C27A' } },
+  'silk-navy': { hidden: true, name: 'حرير كحلي', photo: true, dark: true, suggest: { bg: '#121D35', fg: '#FFFFFF', label: '#B9C6E4', accent: '#D9B36A' } },
   arabesque: { name: 'جص عربي', photo: true, dark: false, suggest: { bg: '#E9E1D3', fg: '#2B241B', label: '#7D6A4C', accent: '#A8813D' } }
 };
 export const MATERIAL_KEYS = Object.keys(MATERIALS);
@@ -45,6 +49,9 @@ export function foilGradient(id, finish, angle = 35) {
   return `<linearGradient id="${id}" x1="${f1(1 - x2)}" y1="${f1(1 - y2)}" x2="${f1(x2)}" y2="${f1(y2)}">`
     + `<stop offset="0" stop-color="${st[0]}"/><stop offset=".38" stop-color="${st[1]}"/><stop offset=".62" stop-color="${st[2]}"/><stop offset="1" stop-color="${st[3]}"/></linearGradient>`;
 }
+
+/** Small seeded random numbers, so a pattern looks the same on every screen and in the wallet. */
+function rng(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return ((x >>> 0) % 100000) / 100000; }; }
 
 function rosette(cx, cy, R, petals, depth, n = 160) {
   let d = '';
@@ -139,6 +146,79 @@ export function materialSvg(style, W, H, { u = '', photo = null } = {}) {
       body += `<g filter="url(#ma${u})" opacity=".85"><ellipse cx="${f1(W * 0.85)}" cy="${f1(H * 0.15)}" rx="${f1(W * 0.45)}" ry="${f1(H * 0.3)}" fill="${acc}" opacity=".55"/>`
         + `<ellipse cx="${f1(W * 0.1)}" cy="${f1(H * 0.8)}" rx="${f1(W * 0.5)}" ry="${f1(H * 0.35)}" fill="${style.label}" opacity=".45"/><ellipse cx="${f1(W * 0.55)}" cy="${f1(H * 0.55)}" rx="${f1(W * 0.3)}" ry="${f1(H * 0.2)}" fill="${bg2}" opacity=".7"/></g>`;
       grain(0.07);
+      break;
+    }
+    case 'sadu': {
+      const fg0 = style.fg || '#fff';
+      // Bedouin Sadu weaving: two woven bands of triangles and diamonds, on a quiet woven ground
+      const lab = style.label || acc, c = 44 * s + 12;
+      const band = (y, h, id) => {
+        defs += `<pattern id="${id}${u}" width="${f1(c)}" height="${f1(h)}" patternUnits="userSpaceOnUse" y="${f1(y)}">`
+          + `<rect width="${f1(c)}" height="${f1(h)}" fill="#000" opacity=".28"/>`
+          + `<rect y="${f1(h * 0.06)}" width="${f1(c)}" height="${f1(h * 0.05)}" fill="${fg0}" opacity=".8"/><rect y="${f1(h * 0.89)}" width="${f1(c)}" height="${f1(h * 0.05)}" fill="${fg0}" opacity=".8"/>`
+          + `<path d="M0 ${f1(h * 0.16)}L${f1(c / 4)} ${f1(h * 0.24)}L${f1(c / 2)} ${f1(h * 0.16)}L${f1(c * 0.75)} ${f1(h * 0.24)}L${f1(c)} ${f1(h * 0.16)}" fill="none" stroke="${fg0}" stroke-width="${f1(1.2 * s + 0.5)}" opacity=".7"/>`
+          + `<path d="M0 ${f1(h * 0.84)}L${f1(c / 4)} ${f1(h * 0.76)}L${f1(c / 2)} ${f1(h * 0.84)}L${f1(c * 0.75)} ${f1(h * 0.76)}L${f1(c)} ${f1(h * 0.84)}" fill="none" stroke="${fg0}" stroke-width="${f1(1.2 * s + 0.5)}" opacity=".7"/>`
+          + `<path d="M0 ${f1(h * 0.7)}L${f1(c / 2)} ${f1(h * 0.3)}L${f1(c)} ${f1(h * 0.7)}Z" fill="${acc}" opacity=".9"/>`
+          + `<path d="M${f1(c / 2)} ${f1(h * 0.42)}L${f1(c * 0.62)} ${f1(h * 0.6)}L${f1(c / 2)} ${f1(h * 0.78)}L${f1(c * 0.38)} ${f1(h * 0.6)}Z" fill="${bg}"/>`
+          + `<path d="M${f1(c)} ${f1(h * 0.3)}L${f1(c * 1.1)} ${f1(h * 0.5)}L${f1(c)} ${f1(h * 0.7)}L${f1(c * 0.9)} ${f1(h * 0.5)}Z" fill="${lab}" opacity=".9"/>`
+          + `<path d="M0 ${f1(h * 0.3)}L${f1(c * 0.1)} ${f1(h * 0.5)}L0 ${f1(h * 0.7)}L${f1(-c * 0.1)} ${f1(h * 0.5)}Z" fill="${lab}" opacity=".9"/></pattern>`;
+        body += `<rect y="${f1(y)}" width="${W}" height="${f1(h)}" fill="url(#${id}${u})"/>`
+          + `<rect y="${f1(y - 3 * s - 1)}" width="${W}" height="${f1(1.6 * s + 0.6)}" fill="${acc}" opacity=".75"/><rect y="${f1(y + h + 1.6 * s)}" width="${W}" height="${f1(1.6 * s + 0.6)}" fill="${acc}" opacity=".75"/>`;
+      };
+      const bh = Math.min(H * 0.13, 110 * s + 18);
+      band(H * 0.035, bh, 'sa'); band(H - bh - H * 0.035, bh, 'sb');
+      defs += `<filter id="mw${u}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${(0.9 / Math.max(0.4, s)).toFixed(2)} ${(0.06 / Math.max(0.4, s)).toFixed(3)}" numOctaves="2" seed="21" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .22 0"/></filter>`;
+      body += `<rect width="${W}" height="${H}" filter="url(#mw${u})"/>`;
+      break;
+    }
+    case 'night': {
+      // the sky over the desert: a seeded star field, a soft milky band and a thin gold crescent
+      const R = rng(7), lab = style.label || '#fff';
+      defs += `<filter id="mk${u}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${f1(Math.max(W, H) * 0.06)}"/></filter>`
+        + `<radialGradient id="mt${u}" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`;
+      body += `<g filter="url(#mk${u})" opacity=".35"><ellipse cx="${f1(W * 0.45)}" cy="${f1(H * 0.42)}" rx="${f1(W * 0.75)}" ry="${f1(H * 0.07)}" transform="rotate(-28 ${f1(W * 0.45)} ${f1(H * 0.42)})" fill="${lab}"/></g>`;
+      let st = `<g fill="#fff">`;
+      for (let i = 0; i < 170; i++) { const x = R() * W, y = R() * H * 0.92, rr = (0.5 + R() * R() * 1.6) * (s * 1.6 + 0.4); st += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(rr)}" opacity="${f1(0.25 + R() * 0.7)}"/>`; }
+      st += '</g>';
+      for (let i = 0; i < 6; i++) { const x = R() * W * 0.7 + W * 0.05, y = R() * H * 0.6 + H * 0.05, g = (5 + R() * 6) * (s * 1.4 + 0.5); st += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(g)}" fill="url(#mt${u})" opacity=".55"/>`; }
+      body += st;
+      const mr = Math.min(W, H) * 0.075, mx = W * 0.84, my = H * 0.13;
+      defs += `<mask id="mm${u}"><circle cx="${f1(mx)}" cy="${f1(my)}" r="${f1(mr)}" fill="#fff"/><circle cx="${f1(mx + mr * 0.42)}" cy="${f1(my - mr * 0.18)}" r="${f1(mr * 0.88)}" fill="#000"/></mask>`
+        + foilGradient('mf' + u, style.finish || 'gold', 50);
+      body += `<circle cx="${f1(mx)}" cy="${f1(my)}" r="${f1(mr)}" fill="url(#mf${u})" mask="url(#mm${u})"/>`;
+      // dune silhouette at the foot of the card
+      body += `<path d="M0 ${f1(H * 0.9)} C${f1(W * 0.25)} ${f1(H * 0.84)} ${f1(W * 0.45)} ${f1(H * 0.95)} ${f1(W * 0.7)} ${f1(H * 0.88)} S${f1(W * 0.95)} ${f1(H * 0.86)} ${W} ${f1(H * 0.89)} V${H} H0Z" fill="#000" opacity=".28"/>`;
+      grain(0.05);
+      break;
+    }
+    case 'mashrabiya': {
+      // carved wooden lattice with light falling through it from one corner
+      const c = 72 * s + 22, sw = f1(1.3 * s + 0.5);
+      let star = '';
+      for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const rr = i % 2 ? c * 0.17 : c * 0.3; star += (i ? 'L' : 'M') + f1(c / 2 + rr * Math.cos(a)) + ' ' + f1(c / 2 + rr * Math.sin(a)); }
+      defs += `<pattern id="mq${u}" width="${f1(c)}" height="${f1(c)}" patternUnits="userSpaceOnUse"><g fill="none" stroke="${acc}" stroke-width="${sw}">`
+        + `<circle cx="0" cy="0" r="${f1(c / 2)}"/><circle cx="${f1(c)}" cy="0" r="${f1(c / 2)}"/><circle cx="0" cy="${f1(c)}" r="${f1(c / 2)}"/><circle cx="${f1(c)}" cy="${f1(c)}" r="${f1(c / 2)}"/>`
+        + `<path d="${star}Z"/><circle cx="${f1(c / 2)}" cy="${f1(c / 2)}" r="${f1(c * 0.08)}"/></g></pattern>`
+        + `<radialGradient id="mj${u}" cx=".88" cy=".08" r=".95"><stop offset="0" stop-color="${style.label || '#fff'}" stop-opacity=".55"/><stop offset=".55" stop-color="${style.label || '#fff'}" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></radialGradient>`
+        + `<linearGradient id="mz${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".7" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/></linearGradient>`
+        + `<mask id="mx${u}"><rect width="${W}" height="${H}" fill="url(#mz${u})"/></mask>`;
+      body += `<rect width="${W}" height="${H}" fill="url(#mj${u})"/><rect width="${W}" height="${H}" fill="url(#mq${u})" opacity=".42" mask="url(#mx${u})"/>`;
+      grain(0.06);
+      break;
+    }
+    case 'waves': {
+      // the Sea of Oman: calm layered swells rising from the bottom, catching light
+      const lab = style.label || acc;
+      let g = `<g fill="none" stroke-linecap="round">`;
+      for (let i = 0; i < 14; i++) {
+        const y0 = H * (0.52 + i * 0.034), amp = H * (0.014 + i * 0.0018), ph = i * 0.32;
+        let d = '';
+        for (let x = 0; x <= 60; x++) { const t = x / 60; d += (x ? 'L' : 'M') + f1(t * W) + ' ' + f1(y0 + amp * Math.sin(t * Math.PI * 2 * 1.3 + ph) + amp * 0.35 * Math.sin(t * Math.PI * 2 * 3.1 + ph * 1.4)); }
+        g += `<path d="${d}" stroke="${i % 4 === 0 ? lab : acc}" stroke-width="${f1((0.8 + i * 0.09) * s + 0.4)}" opacity="${f1(0.1 + i * 0.022)}"/>`;
+      }
+      body += g + '</g>';
+      defs += `<radialGradient id="mv${u}" cx=".75" cy=".1" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`;
+      body += `<rect width="${W}" height="${H}" fill="url(#mv${u})"/>`; grain(0.05);
       break;
     }
     default: break;

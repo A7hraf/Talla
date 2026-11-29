@@ -185,6 +185,7 @@ export function suggestions(ctx) {
   if (n.has('create_coupon')) out.push('أنشئ كوبون خصم 15% للعملاء الغائبين');
   if (n.has('my_shift')) out.push('كيف ورديتي اليوم؟');
   if (n.has('record_visit')) out.push('سجّل زيارة للعميل …');
+  if (ctx.kind === 'staff' && n.has('add_customer')) out.push('سجّل عميلاً جديداً باسم … ورقم …');
   if (n.has('search_help')) out.push('كيف أصرف مكافأة لعميل؟');
   return out.slice(0, 5);
 }

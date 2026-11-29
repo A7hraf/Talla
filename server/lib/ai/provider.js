@@ -3,18 +3,19 @@
 import { getSetting, setSetting, seal, unseal } from '../platform.js';
 
 export const PROVIDERS = {
-  groq: { name: 'Groq (نماذج مفتوحة المصدر، مجاني للبداية)', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', needsKey: true,
-    models: ['llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'openai/gpt-oss-120b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.1-8b-instant'] },
-  openrouter: { name: 'OpenRouter (نماذج مفتوحة)', baseUrl: 'https://openrouter.ai/api/v1', model: 'qwen/qwen-2.5-72b-instruct', needsKey: true,
-    models: ['qwen/qwen-2.5-72b-instruct', 'meta-llama/llama-3.3-70b-instruct', 'mistralai/mistral-small-3.2-24b-instruct', 'deepseek/deepseek-chat-v3.1'] },
-  together: { name: 'Together AI', baseUrl: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', needsKey: true,
-    models: ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-72B-Instruct-Turbo'] },
-  ollama: { name: 'Ollama على خادمك (مفتوح المصدر بالكامل)', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:14b', needsKey: false,
-    models: ['qwen2.5:14b', 'qwen2.5:7b', 'llama3.1:8b', 'mistral-nemo'] },
+  // Groq retired its Llama 3.x and Qwen3-32B models in mid-2026; the open-weight gpt-oss models replace them.
+  groq: { name: 'Groq (نماذج مفتوحة المصدر، مجاني للبداية)', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', needsKey: true,
+    models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'moonshotai/kimi-k2-instruct-0905'] },
+  openrouter: { name: 'OpenRouter (نماذج مفتوحة)', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b', needsKey: true,
+    models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3-235b-a22b-2507', 'meta-llama/llama-3.3-70b-instruct', 'mistralai/mistral-small-3.2-24b-instruct'] },
+  together: { name: 'Together AI', baseUrl: 'https://api.together.xyz/v1', model: 'openai/gpt-oss-120b', needsKey: true,
+    models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-72B-Instruct-Turbo'] },
+  ollama: { name: 'Ollama على خادمك (مفتوح المصدر بالكامل)', baseUrl: 'http://localhost:11434/v1', model: 'gpt-oss:20b', needsKey: false,
+    models: ['gpt-oss:20b', 'qwen3:14b', 'qwen2.5:14b', 'llama3.1:8b'] },
   custom: { name: 'خادم متوافق مع OpenAI (vLLM / LM Studio …)', baseUrl: '', model: '', needsKey: false, models: [] }
 };
 
-const DEFAULTS = { enabled: false, provider: 'groq', baseUrl: PROVIDERS.groq.baseUrl, model: PROVIDERS.groq.model, key: '', temperature: 0.3, maxTokens: 900 };
+const DEFAULTS = { enabled: false, provider: 'groq', baseUrl: PROVIDERS.groq.baseUrl, model: PROVIDERS.groq.model, key: '', temperature: 0.3, maxTokens: 1400 };
 
 /** Saved settings, with env vars (AI_BASE_URL, AI_API_KEY, AI_MODEL) as a fallback for the key and endpoint. */
 export async function aiSettings() {
@@ -44,7 +45,9 @@ export async function chatCompletion({ messages, tools, settings, timeoutMs = 45
     res = await fetch(s.baseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST', signal: ctl.signal,
       headers: { 'content-type': 'application/json', ...(s.apiKey ? { authorization: 'Bearer ' + s.apiKey } : {}), 'HTTP-Referer': 'https://talla.om', 'X-Title': 'Talla' },
-      body: JSON.stringify({ model: s.model, messages, ...(tools && tools.length ? { tools, tool_choice: 'auto' } : {}), temperature: s.temperature, max_tokens: s.maxTokens })
+      body: JSON.stringify({ model: s.model, messages, ...(tools && tools.length ? { tools, tool_choice: 'auto' } : {}), temperature: s.temperature, max_tokens: s.maxTokens,
+        // gpt-oss thinks before answering; keep it brief so replies stay fast and within the shop's token budget
+        ...(/gpt-oss/.test(s.model) && /groq\.com|openrouter\.ai|together\.xyz/.test(s.baseUrl) ? { reasoning_effort: 'low' } : {}) })
     });
   } catch (e) {
     throw Object.assign(new Error(e.name === 'AbortError' ? 'المساعد تأخر في الرد. حاول مرة أخرى.' : 'تعذّر الوصول لخادم الذكاء الاصطناعي.'), { code: 'ai_unreachable' });

@@ -6,7 +6,9 @@
 import { q, one } from '../../db.js';
 import { dashboard, insights } from '../analytics.js';
 import { report, goalsProgress } from '../reports.js';
-import { findCustomer, cardView, getProgram, recentTransactions, recordVisit, adjustCustomer } from '../cards.js';
+import { findCustomer, cardView, getProgram, recentTransactions, recordVisit, adjustCustomer, createCustomer, redeemReward } from '../cards.js';
+import { normPhone } from '../util.js';
+import { afterJoin, afterVisit } from '../automations.js';
 import { issueCoupons } from '../extras.js';
 import { segmentSql, SEGMENTS } from '../smart.js';
 import { searchHelp } from './help.js';
@@ -116,7 +118,29 @@ export const TOOLS = {
   record_visit: { who: ['owner', 'manager', 'staff'], cap: 'actions', perm: 'visit', write: true, desc: 'سجّل زيارة لعميل (ختم ونقاط) بمبلغ الفاتورة.',
     params: S({ ref: str('رمز البطاقة أو رقم الهاتف', { maxLength: 30 }), amountOmr: num('مبلغ الفاتورة بالريال', 0, 10000, 0) }, ['ref']),
     summary: async (ctx, a) => { const c = await customerRow(ctx, a.ref); return { text: `تسجيل زيارة لـ ${c.name} (${c.code})` + (a.amountOmr ? ` بفاتورة ${r3(a.amountOmr)} ر.ع` : ''), args: { ...a, customerId: c.id } }; },
-    run: async (ctx, a) => { const r = await recordVisit(ctx.merchantId, { customerId: a.customerId, amountOmr: a.amountOmr, staffId: ctx.kind === 'staff' ? ctx.id : null, branchId: ctx.branchId || null }); return { done: true, stamps: r.card.stamps, rewards: r.card.rewards, points: r.card.points }; } },
+    run: async (ctx, a) => { const r = await recordVisit(ctx.merchantId, { customerId: a.customerId, amountOmr: a.amountOmr, staffId: ctx.kind === 'staff' ? ctx.id : null, branchId: ctx.branchId || null }); afterVisit(ctx.merchantId, r, a.amountOmr); return { done: true, stamps: r.card.stamps, rewards: r.card.rewards, points: r.card.points }; } },
+  add_customer: { who: ['owner', 'manager', 'staff'], cap: 'actions', perm: 'register', write: true, desc: 'سجّل عميلاً جديداً في برنامج الولاء باسمه ورقم هاتفه.',
+    params: S({ name: str('اسم العميل', { maxLength: 60 }), phone: str('رقم الهاتف', { maxLength: 20 }) }, ['name', 'phone']),
+    summary: async (ctx, a) => {
+      const phone = normPhone(a.phone); if (!phone) throw new Error('رقم الهاتف غير صحيح');
+      if (String(a.name).trim().length < 2) throw new Error('الاسم قصير جداً');
+      if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [ctx.merchantId, phone])) throw new Error('هذا الرقم مسجّل بالفعل في محلك');
+      return { text: `تسجيل عميل جديد: ${a.name} (${ctx.canPhone === false ? '••••' + phone.slice(-3) : phone})`, args: { name: String(a.name).trim(), phone } };
+    },
+    run: async (ctx, a) => {
+      if (await one('SELECT 1 FROM customers WHERE merchant_id=$1 AND phone=$2', [ctx.merchantId, a.phone])) throw new Error('هذا الرقم مسجّل بالفعل في محلك');
+      const c = await createCustomer(ctx.merchantId, { name: a.name, phone: a.phone, source: 'counter' });
+      const card = cardView(c, await getProgram(ctx.merchantId)); afterJoin(ctx.merchantId, c, card);
+      return { done: true, code: card.code, name: card.name, stamps: card.stamps };
+    } },
+  redeem_reward: { who: ['owner', 'manager', 'staff'], cap: 'actions', perm: 'redeemReward', write: true, desc: 'اصرف مكافأة البطاقة الجاهزة لعميل.',
+    params: S({ ref: str('رمز البطاقة أو رقم الهاتف', { maxLength: 30 }) }, ['ref']),
+    summary: async (ctx, a) => {
+      const c = await customerRow(ctx, a.ref);
+      if (!(c.rewards > 0)) throw new Error(`${c.name} ليس لديه مكافأة جاهزة بعد`);
+      return { text: `صرف مكافأة لـ ${c.name} (${c.code})`, args: { customerId: c.id } };
+    },
+    run: async (ctx, a) => { const r = await redeemReward(ctx.merchantId, { customerId: a.customerId, staffId: ctx.kind === 'staff' ? ctx.id : null, branchId: ctx.branchId || null }); return { done: true, rewardsLeft: r.card.rewards }; } },
   create_coupon: { who: OWNERS, cap: 'actions', feature: 'coupons', ownerOnly: true, write: true, desc: 'أنشئ كوبون خصم لفئة من العملاء.',
     params: S({ title: str('اسم الكوبون', { maxLength: 50 }), kind: str('نوعه', { enum: ['percent', 'amount', 'item'] }), value: num('قيمة الخصم (نسبة أو ريال، 0 لمنتج مجاني)', 0, 1000, 0),
       minBill: num('أقل فاتورة', 0, 1000, 0), days: int('مدة الصلاحية بالأيام', 1, 365, 14), segment: str('الفئة', { enum: Object.keys(SEGMENTS) }) }, ['title', 'kind', 'segment']),
