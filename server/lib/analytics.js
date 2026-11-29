@@ -1,6 +1,7 @@
+import { countUnit } from '../../shared/design.js';
 import { q, one } from '../db.js';
 import { config } from '../env.js';
-import { sortedTiers, round3 } from './loyalty.js';
+import { TIER_METRICS, metricOf, sortedTiers, round3 } from './loyalty.js';
 
 const TZ = "'Asia/Muscat'";
 const VISIT = "t.type IN ('visit','purchase')";
@@ -93,8 +94,11 @@ export async function insights(merchantId) {
   const tiers = sortedTiers(prog.tiers);
   for (let i = 1; i < tiers.length; i++) {
     const t = tiers[i], below = tiers[i - 1];
-    const near = await one(`SELECT count(*)::int AS n FROM customers WHERE merchant_id=$1 AND tier=$2 AND lifetime_points >= $3`, [merchantId, below.key, t.minPoints - 50]);
-    if (near.n > 0) out.push({ kind: 'near_tier', tone: 'good', title: near.n + ' عميلاً قريبون من ' + t.name, body: 'باقي لهم أقل من 50 نقطة. تذكير بسيط يدفعهم للزيارة القادمة.', action: { type: 'message', audience: 'near_' + t.key } });
+    const m = TIER_METRICS[metricOf(prog)];
+    const raw = (t.minPoints - below.minPoints) * 0.15;
+    const gap = metricOf(prog) === 'spend' ? Math.max(1, Math.round(raw * 10) / 10) : Math.max(1, Math.round(raw));
+    const near = await one(`SELECT count(*)::int AS n FROM customers WHERE merchant_id=$1 AND tier=$2 AND ${m.column} >= $3::numeric`, [merchantId, below.key, t.minPoints - gap]);
+    if (near.n > 0) out.push({ kind: 'near_tier', tone: 'good', title: near.n + ' عميلاً قريبون من مستوى ' + t.name, body: 'باقي لكل منهم ' + countUnit(gap, m.unit) + ' أو أقل. تذكير بسيط يدفعهم للزيارة القادمة.', action: { type: 'message', audience: 'near_' + t.key } });
   }
   const heat = await q(`SELECT extract(dow FROM created_at AT TIME ZONE 'Asia/Muscat')::int AS dow, extract(hour FROM created_at AT TIME ZONE 'Asia/Muscat')::int AS hour, count(*)::int AS n
     FROM transactions WHERE merchant_id=$1 AND type IN ('visit','purchase') AND created_at > now() - interval '28 days' GROUP BY 1,2`, [merchantId]);

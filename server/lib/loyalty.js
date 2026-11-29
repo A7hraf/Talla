@@ -13,6 +13,38 @@ export function sortedTiers(tiers) {
   return [...list].sort((a, b) => a.minPoints - b.minPoints);
 }
 
+/** What moves a member up a level. Each shop picks one. The tier's `minPoints` is the threshold in this unit. */
+export const TIER_METRICS = {
+  points: { label: 'النقاط المكتسبة', unit: 'نقطة', column: 'lifetime_points' },
+  visits: { label: 'عدد الزيارات', unit: 'زيارة', column: 'visits' },
+  spend: { label: 'المبلغ المصروف', unit: 'ر.ع', column: 'total_spent' },
+  cards: { label: 'البطاقات المكتملة', unit: 'بطاقة', column: 'cards_completed' }
+};
+
+export function metricOf(program) { return TIER_METRICS[program && program.tier_metric] ? program.tier_metric : 'points'; }
+
+export function metricValue(program, c) {
+  switch (metricOf(program)) {
+    case 'visits': return Number(c.visits) || 0;
+    case 'spend': return Number(c.total_spent) || 0;
+    case 'cards': return Number(c.cards_completed) || 0;
+    default: return Number(c.lifetime_points) || 0;
+  }
+}
+
+/** Level progress for the card: current level, next level, how much is left and % of the way. */
+export function levelProgress(program, c) {
+  const list = sortedTiers(program.tiers);
+  const v = metricValue(program, c);
+  const cur = tierFor(list, v);
+  const nx = list.find((x) => x.minPoints > v) || null;
+  const m = TIER_METRICS[metricOf(program)];
+  if (!nx) return { metric: metricOf(program), unit: m.unit, value: v, current: cur.key, next: null, remaining: 0, pct: 100, top: true };
+  const span = Math.max(1e-9, nx.minPoints - cur.minPoints);
+  const remaining = metricOf(program) === 'spend' ? round3(nx.minPoints - v) : Math.ceil(nx.minPoints - v);
+  return { metric: metricOf(program), unit: m.unit, value: v, current: cur.key, next: nx.key, nextName: nx.name, remaining, pct: Math.max(0, Math.min(100, Math.round(((v - cur.minPoints) / span) * 100))), top: false };
+}
+
 export function tierFor(tiers, lifetimePoints) {
   const list = sortedTiers(tiers);
   let t = list[0];
@@ -70,7 +102,7 @@ export function bestCampaign(campaigns, customer, now = new Date()) {
  */
 export function computeVisit({ program, customer, amountOmr = 0, campaign = null }) {
   const amount = Math.max(0, Number(amountOmr) || 0);
-  const tier = tierFor(program.tiers, customer.lifetime_points);
+  const tier = tierFor(program.tiers, metricValue(program, customer));
   const campMult = campaign && campaign.kind === 'multiplier' ? Number(campaign.multiplier) || 1 : 1;
   const bonus = campaign && campaign.kind === 'bonus_stamp' ? Number(campaign.bonus_stamps) || 0 : 0;
   const points = Math.floor(amount * program.points_per_omr * tier.multiplier * campMult);
@@ -78,9 +110,11 @@ export function computeVisit({ program, customer, amountOmr = 0, campaign = null
   let stamps = customer.stamps + 1 + bonus;
   let rewards = 0;
   while (stamps >= required) { stamps -= required; rewards += 1; }
-  const cashback = round3(amount * (Number(program.cashback_pct) || 0) / 100);
+  const pct = tier.cashbackPct != null && tier.cashbackPct !== '' ? Number(tier.cashbackPct) : Number(program.cashback_pct) || 0;
+  const cashback = round3(amount * pct / 100);
   const lifetime = customer.lifetime_points + points;
-  const newTier = tierFor(program.tiers, lifetime);
+  const after = { ...customer, lifetime_points: lifetime, visits: (customer.visits || 0) + 1, total_spent: Number(customer.total_spent || 0) + amount, cards_completed: (customer.cards_completed || 0) + rewards };
+  const newTier = tierFor(program.tiers, metricValue(program, after));
   return {
     pointsDelta: points,
     stampsDelta: stamps - customer.stamps,
@@ -92,6 +126,7 @@ export function computeVisit({ program, customer, amountOmr = 0, campaign = null
     tierAfter: newTier.key,
     tierChanged: newTier.key !== tier.key,
     multiplier: tier.multiplier * campMult,
+    cardsDelta: rewards,
     bonusStamps: bonus,
     campaignId: campaign ? campaign.id : null
   };

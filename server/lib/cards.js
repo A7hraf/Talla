@@ -2,7 +2,7 @@ import { one, q, tx, id, token, shortCode } from '../db.js';
 import { HttpError } from './util.js';
 import { normalizeDesign, styleFor, storyFolder } from '../../shared/design.js';
 import {
-  sortedTiers, tierFor, nextTier, stampsRequired, pointsValue, stripIndex,
+  sortedTiers, tierFor, nextTier, stampsRequired, pointsValue, stripIndex, metricValue, levelProgress, TIER_METRICS, metricOf,
   computeVisit, computePointsRedeem, computeCashbackRedeem, bestCampaign, DEFAULT_TIERS, addStamps, birthdayDue
 } from './loyalty.js';
 
@@ -25,9 +25,10 @@ export function stripUrl(program, idx, tierKey = 'regular') {
 /** Everything a screen needs about a member's card, computed from the program rules. */
 export function cardView(c, program) {
   const tiers = sortedTiers(program.tiers);
-  const tier = tiers.find((t) => t.key === c.tier) || tierFor(tiers, c.lifetime_points);
+  const tier = tiers.find((t) => t.key === c.tier) || tierFor(tiers, metricValue(program, c));
   const required = stampsRequired(program, tier.key);
-  const nt = nextTier(tiers, c.lifetime_points);
+  const lp = levelProgress(program, c);
+  const level = tiers.findIndex((t) => t.key === tier.key) + 1;
   return {
     id: c.id, name: c.name, phone: c.phone, code: c.code, cardToken: c.card_token,
     tier: tier.key, tierName: tier.name, multiplier: tier.multiplier,
@@ -36,7 +37,9 @@ export function cardView(c, program) {
     cashback: Number(c.cashback), visits: c.visits, totalSpent: Number(c.total_spent),
     referralCode: c.referral_code,
     lastVisitAt: c.last_visit_at, joinedAt: c.joined_at, birthday: c.birthday, whatsappOptIn: c.whatsapp_opt_in,
-    nextTier: nt ? { key: nt.tier.key, name: nt.tier.name, remaining: nt.remaining, minPoints: nt.tier.minPoints } : null,
+    nextTier: lp.next ? { key: lp.next, name: lp.nextName, remaining: lp.remaining, unit: lp.unit, metric: lp.metric, pct: lp.pct } : null,
+    level, levels: tiers.length, perk: tier.perk || null, cardsCompleted: c.cards_completed || 0, tierCashbackPct: tier.cashbackPct ?? null,
+    coupons: c._coupons ?? null,
     strip: stripUrl(program, stripIndex(c.stamps, required, c.rewards), tier.key),
     stripIndex: stripIndex(c.stamps, required, c.rewards),
     style: styleFor(program.designN || normalizeDesign(program.design, { theme: program.theme, color: program.color }), tier.key)
@@ -83,6 +86,10 @@ async function checkLimits(c, program, cust, now) {
   }
 }
 
+const SNAP = ['points', 'lifetime_points', 'stamps', 'rewards', 'cashback', 'total_spent', 'visits', 'last_visit_at', 'tier', 'cards_completed', 'referral_paid', 'birthday_year'];
+/** The member's balances before a change, so a mistake can be undone exactly. */
+export const snap = (c) => JSON.stringify(Object.fromEntries(SNAP.map((k) => [k, c[k] ?? null])));
+
 async function lockCustomer(c, merchantId, customerId) {
   const cust = await c.one('SELECT * FROM customers WHERE id = $1 AND merchant_id = $2 FOR UPDATE', [customerId, merchantId]);
   if (!cust) throw new HttpError(404, 'customer_not_found');
@@ -105,25 +112,26 @@ export async function recordVisit(merchantId, { customerId, amountOmr = 0, branc
     const campaigns = await c.q(`SELECT * FROM campaigns WHERE merchant_id = $1 AND status = 'active'`, [merchantId]);
     const camp = bestCampaign(campaigns, cust, now);
     const r = computeVisit({ program, customer: cust, amountOmr, campaign: camp });
+    const visitTxId = id();
     const flagged = await isSuspicious(c, staffId, amountOmr);
     const updated = await c.one(
       `UPDATE customers SET points = points + $1, lifetime_points = $2, stamps = $3, rewards = rewards + $4,
-         cashback = cashback + $5, total_spent = total_spent + $6, visits = visits + 1, last_visit_at = $7, tier = $8
+         cashback = cashback + $5, total_spent = total_spent + $6, visits = visits + 1, last_visit_at = $7, tier = $8, cards_completed = cards_completed + $4
        WHERE id = $9 RETURNING *`,
       [r.pointsDelta, r.lifetimeAfter, r.stampsAfter, r.rewardsDelta, r.cashbackDelta, amountOmr || 0, now, r.tierAfter, cust.id]
     );
     await c.q(
-      `INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, campaign_id, type, amount_omr, points_delta, stamps_delta, rewards_delta, cashback_delta, note, flagged, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [id(), merchantId, cust.id, branchId, staffId, r.campaignId, amountOmr > 0 ? 'purchase' : 'visit', amountOmr > 0 ? amountOmr : null,
-        r.pointsDelta, r.stampsDelta, r.rewardsDelta, r.cashbackDelta, note, flagged, now]
+      `INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, campaign_id, type, amount_omr, points_delta, stamps_delta, rewards_delta, cashback_delta, note, flagged, created_at, snapshot)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [visitTxId, merchantId, cust.id, branchId, staffId, r.campaignId, amountOmr > 0 ? 'purchase' : 'visit', amountOmr > 0 ? amountOmr : null,
+        r.pointsDelta, r.stampsDelta, r.rewardsDelta, r.cashbackDelta, note, flagged, now, snap(cust)]
     );
     const extras = { birthdayStamps: 0, referrerName: null, challengeStamps: 0 };
     let finalRow = updated;
     // Birthday gift: once a year, on a visit within a week of the birthday.
     if (program.birthday_stamps > 0 && birthdayDue(cust.birthday, cust.birthday_year, now)) {
       const b = addStamps(program, r.tierAfter, finalRow.stamps, program.birthday_stamps);
-      finalRow = await c.one('UPDATE customers SET stamps=$1, rewards=rewards+$2, birthday_year=$3 WHERE id=$4 RETURNING *',
+      finalRow = await c.one('UPDATE customers SET stamps=$1, rewards=rewards+$2, cards_completed=cards_completed+$2, birthday_year=$3 WHERE id=$4 RETURNING *',
         [b.stamps, b.rewards, new Date(now.getTime() + 4 * 3600 * 1000).getUTCFullYear(), cust.id]);
       await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, stamps_delta, rewards_delta, created_at) VALUES ($1,$2,$3,$4,$5,'birthday_gift',$6,$7,$8)`,
         [id(), merchantId, cust.id, branchId, staffId, program.birthday_stamps, b.rewards, now]);
@@ -134,7 +142,7 @@ export async function recordVisit(merchantId, { customerId, amountOmr = 0, branc
       const ref = await c.one('SELECT * FROM customers WHERE id = $1 FOR UPDATE', [cust.referred_by]);
       if (ref) {
         const b = addStamps(program, ref.tier, ref.stamps, program.referral_stamps);
-        await c.q('UPDATE customers SET stamps=$1, rewards=rewards+$2 WHERE id=$3', [b.stamps, b.rewards, ref.id]);
+        await c.q('UPDATE customers SET stamps=$1, rewards=rewards+$2, cards_completed=cards_completed+$2 WHERE id=$3', [b.stamps, b.rewards, ref.id]);
         await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, type, stamps_delta, rewards_delta, note, created_at) VALUES ($1,$2,$3,$4,'referral_bonus',$5,$6,$7,$8)`,
           [id(), merchantId, ref.id, branchId, program.referral_stamps, b.rewards, cust.name, now]);
         extras.referrerName = ref.name;
@@ -148,11 +156,17 @@ export async function recordVisit(merchantId, { customerId, amountOmr = 0, branc
       const got = await c.one(`SELECT 1 FROM transactions WHERE customer_id = $1 AND type = 'challenge_bonus' AND created_at > $2::timestamptz - make_interval(days => $3::int)`, [cust.id, now, ch.days]);
       if (cnt.n >= ch.visits && !got) {
         const b = addStamps(program, r.tierAfter, finalRow.stamps, ch.bonus);
-        finalRow = await c.one('UPDATE customers SET stamps=$1, rewards=rewards+$2 WHERE id=$3 RETURNING *', [b.stamps, b.rewards, cust.id]);
+        finalRow = await c.one('UPDATE customers SET stamps=$1, rewards=rewards+$2, cards_completed=cards_completed+$2 WHERE id=$3 RETURNING *', [b.stamps, b.rewards, cust.id]);
         await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, stamps_delta, rewards_delta, note, created_at) VALUES ($1,$2,$3,$4,$5,'challenge_bonus',$6,$7,$8,$9)`,
           [id(), merchantId, cust.id, branchId, staffId, ch.bonus, b.rewards, ch.visits + '/' + ch.days, now]);
         extras.challengeStamps = ch.bonus;
       }
+    }
+    // Bonuses can complete cards too, which may move the level when the shop counts completed cards.
+    const finalTier = tierFor(program.tiers, metricValue(program, finalRow)).key;
+    if (finalTier !== finalRow.tier) {
+      finalRow = await c.one('UPDATE customers SET tier = $1 WHERE id = $2 RETURNING *', [finalTier, cust.id]);
+      r.tierAfter = finalTier; r.tierChanged = finalTier !== r.tierBefore;
     }
     if (r.tierChanged) {
       await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, type, note, created_at) VALUES ($1,$2,$3,$4,'tier_up',$5,$6)`,
@@ -168,8 +182,8 @@ export async function redeemReward(merchantId, { customerId, branchId = null, st
     const cust = await lockCustomer(c, merchantId, customerId);
     if (cust.rewards < 1) throw new HttpError(409, 'no_reward', 'لا توجد مكافأة جاهزة بعد');
     const updated = await c.one('UPDATE customers SET rewards = rewards - 1 WHERE id = $1 RETURNING *', [cust.id]);
-    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, rewards_delta, note) VALUES ($1,$2,$3,$4,$5,'reward_redeem',-1,$6)`,
-      [id(), merchantId, cust.id, branchId, staffId, program.reward_text]);
+    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, rewards_delta, note, snapshot) VALUES ($1,$2,$3,$4,$5,'reward_redeem',-1,$6,$7)`,
+      [id(), merchantId, cust.id, branchId, staffId, program.reward_text, snap(cust)]);
     return { card: cardView(updated, program) };
   });
 }
@@ -181,8 +195,8 @@ export async function redeemPoints(merchantId, { customerId, omr, branchId = nul
     const r = computePointsRedeem({ program, customer: cust, omr });
     if (!r.ok) throw new HttpError(409, r.error, r.error === 'not_enough_points' ? 'النقاط لا تكفي للاستبدال' : 'أقل مبلغ للاستبدال ' + program.redeem_value + ' ر.ع');
     const updated = await c.one('UPDATE customers SET points = points + $1 WHERE id = $2 RETURNING *', [r.pointsDelta, cust.id]);
-    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, points_delta, discount_omr) VALUES ($1,$2,$3,$4,$5,'points_redeem',$6,$7)`,
-      [id(), merchantId, cust.id, branchId, staffId, r.pointsDelta, r.discountOmr]);
+    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, points_delta, discount_omr, snapshot) VALUES ($1,$2,$3,$4,$5,'points_redeem',$6,$7,$8)`,
+      [id(), merchantId, cust.id, branchId, staffId, r.pointsDelta, r.discountOmr, snap(cust)]);
     return { result: r, card: cardView(updated, program) };
   });
 }
@@ -194,8 +208,8 @@ export async function redeemCashback(merchantId, { customerId, omr, branchId = n
     const r = computeCashbackRedeem({ customer: cust, omr });
     if (!r.ok) throw new HttpError(409, r.error, 'رصيد الكاش باك لا يكفي');
     const updated = await c.one('UPDATE customers SET cashback = cashback + $1 WHERE id = $2 RETURNING *', [r.cashbackDelta, cust.id]);
-    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, cashback_delta, discount_omr) VALUES ($1,$2,$3,$4,$5,'cashback_redeem',$6,$7)`,
-      [id(), merchantId, cust.id, branchId, staffId, r.cashbackDelta, r.discountOmr]);
+    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, cashback_delta, discount_omr, snapshot) VALUES ($1,$2,$3,$4,$5,'cashback_redeem',$6,$7,$8)`,
+      [id(), merchantId, cust.id, branchId, staffId, r.cashbackDelta, r.discountOmr, snap(cust)]);
     return { result: r, card: cardView(updated, program) };
   });
 }
@@ -207,12 +221,24 @@ export async function adjustCustomer(merchantId, { customerId, points = 0, stamp
     const cust = await lockCustomer(c, merchantId, customerId);
     const np = Math.max(0, cust.points + points), ns = Math.max(0, cust.stamps + stamps), nr = Math.max(0, cust.rewards + rewards);
     const lifetime = cust.lifetime_points + Math.max(0, points);
-    const tier = tierFor(program.tiers, lifetime).key;
+    const tier = tierFor(program.tiers, metricValue(program, { ...cust, lifetime_points: lifetime })).key;
     const updated = await c.one('UPDATE customers SET points=$1, stamps=$2, rewards=$3, lifetime_points=$4, tier=$5 WHERE id=$6 RETURNING *', [np, ns, nr, lifetime, tier, cust.id]);
     await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, type, points_delta, stamps_delta, rewards_delta, note) VALUES ($1,$2,$3,'adjust',$4,$5,$6,$7)`,
       [id(), merchantId, cust.id, np - cust.points, ns - cust.stamps, nr - cust.rewards, note]);
     return { card: cardView(updated, program) };
   });
+}
+
+/** After the owner changes levels or what counts, put every member in the right level. */
+export async function recomputeTiers(merchantId) {
+  const program = await getProgram(merchantId);
+  const rows = await q('SELECT id, tier, lifetime_points, visits, total_spent, cards_completed FROM customers WHERE merchant_id = $1', [merchantId]);
+  let moved = 0;
+  for (const c of rows) {
+    const t = tierFor(program.tiers, metricValue(program, c)).key;
+    if (t !== c.tier) { await q('UPDATE customers SET tier = $1 WHERE id = $2', [t, c.id]); moved++; }
+  }
+  return moved;
 }
 
 export async function findCustomer(merchantId, query) {

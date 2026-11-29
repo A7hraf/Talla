@@ -7,6 +7,7 @@ import WalletPass, { consoleCard } from '../../components/WalletPass.jsx';
 import { CouponModal } from './Rewards.jsx';
 import { Stars } from './Reviews.jsx';
 import { ago, date, dateTime, n, omr, TIER_CHIP, TX_LABEL, daysSince } from '../../fmt.js';
+import { leftText } from '../../fmt.js';
 
 const SMART = [['churn', 'على وشك الانقطاع', 'sparkle'], ['loyal', 'الأوفياء', 'star'], ['big', 'الأعلى صرفاً', 'gift'], ['birthday', 'عيد ميلاد قريب', 'cake'], ['inactive_new', 'انضموا ولم يزوروا', 'users'], ['rewards', 'لديهم مكافأة', 'gift']];
 const RISK = { high: ['chip chip-coral', 'خطر انقطاع'], medium: ['chip chip-sun', 'متأخر'], low: ['chip chip-good', 'منتظم'], new: ['chip', 'جديد'] };
@@ -135,8 +136,8 @@ function CustomerDrawer({ id, onClose, onChanged }) {
           </div>
           {c.nextTier && (
             <div>
-              <div className="row num" style={{ justifyContent: 'space-between', fontSize: 14 }}><span>باقي {n(c.nextTier.remaining)} نقطة للوصول إلى {c.nextTier.name}</span><span className="muted">{Math.round((c.lifetimePoints / c.nextTier.minPoints) * 100)}%</span></div>
-              <div style={{ height: 10, borderRadius: 5, background: 'var(--teal-xl)', marginTop: 6, overflow: 'hidden' }}><div style={{ height: '100%', width: Math.min(100, (c.lifetimePoints / c.nextTier.minPoints) * 100) + '%', background: 'linear-gradient(270deg, var(--teal), var(--saffron))' }} /></div>
+              <div className="row num" style={{ justifyContent: 'space-between', fontSize: 14 }}><span>باقي {leftText(c.nextTier)} للوصول إلى {c.nextTier.name}</span><span className="muted">{c.nextTier.pct}%</span></div>
+              <div style={{ height: 10, borderRadius: 5, background: 'var(--teal-xl)', marginTop: 6, overflow: 'hidden' }}><div style={{ height: '100%', width: c.nextTier.pct + '%', background: 'linear-gradient(270deg, var(--teal), var(--saffron))' }} /></div>
             </div>
           )}
           {mode === 'visit' ? (

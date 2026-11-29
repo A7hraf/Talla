@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
-import { stripSvg, storyFolder } from '../../shared/design.js';
+import { stripSvg, storyFolder, storySrc } from '../../shared/design.js';
 import { getAsset } from './assets.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -29,15 +29,22 @@ export function svgToPng(svg, width) {
 }
 
 /** PNG strip for a card at the given width (Apple: 375/750/1125). */
-export async function stripPng(style, progress, width = 1125) {
+export async function stripPng(style, progress, width = 1125, { logoAssetId = null } = {}) {
   if (style.layout === 'story') {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1125" height="369"><image href="data:image/jpeg;base64,${fs.readFileSync(path.join(PUBLIC, 'strips', storyFolder(style), (progress.index ?? 0) + '.jpg')).toString('base64')}" width="1125" height="369"/></svg>`;
+    let href;
+    if (style.theme === 'custom') {
+      const src = storySrc(style, progress.index ?? 0, (id) => id);
+      href = src ? await assetData(src) : '';
+    } else {
+      href = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(PUBLIC, 'strips', storyFolder(style), (progress.index ?? 0) + '.jpg')).toString('base64');
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1125" height="369"><rect width="1125" height="369" fill="${style.stampBg}"/>${href ? `<image href="${href}" width="1125" height="369" preserveAspectRatio="xMidYMid slice"/>` : ''}</svg>`;
     return svgToPng(svg, width);
   }
-  const ids = [style.bannerAssetId, style.stampImageAssetId].filter(Boolean);
+  const ids = [style.bannerAssetId, style.stampImageAssetId, style.stampIconAssetId, style.rewardIconAssetId, style.stampStyle === 'logo' ? logoAssetId : null].filter(Boolean);
   const data = {};
   for (const i of ids) data[i] = await assetData(i);
-  const svg = stripSvg(style, progress, { img: iconData, asset: (i) => data[i] || '' });
+  const svg = stripSvg(style, progress, { img: iconData, asset: (i) => data[i] || '', logo: style.stampStyle === 'logo' && logoAssetId ? data[logoAssetId] : null, uid: 'p' });
   return svgToPng(svg, width);
 }
 

@@ -10,13 +10,25 @@ import { bestCampaign } from '../lib/loyalty.js';
 import { q } from '../db.js';
 import { listRewards, activeCoupons, redeemCatalog, redeemCoupon } from '../lib/extras.js';
 import { afterVisit, afterJoin, emit } from '../lib/automations.js';
+import { undoTransaction, STAFF_UNDO_MINUTES } from '../lib/undo.js';
 
 const r = Router();
 r.use(requireStaffOrUser);
 
 const who = (req) => ({ staffId: req.session.kind === 'staff' ? req.session.sid : null, branchId: req.body.branchId || req.session.bid || null });
 
+const actorOf = async (req) => (req.session.kind === 'staff'
+  ? { kind: 'staff', id: req.session.sid, name: (await one('SELECT name FROM staff WHERE id = $1', [req.session.sid]) || {}).name }
+  : { kind: 'user', id: req.session.uid, name: (await one('SELECT name FROM users WHERE id = $1', [req.session.uid]) || {}).name });
+
 r.get('/lookup', ah(async (req, res) => {
+  const raw = String(req.query.q || '').trim();
+  // Last 4 digits of the phone: list matches if more than one.
+  if (/^\d{4}$/.test(raw)) {
+    const m = await q(`SELECT id, name, code, phone, tier, last_visit_at FROM customers WHERE merchant_id = $1 AND right(phone, 4) = $2 ORDER BY last_visit_at DESC NULLS LAST LIMIT 8`, [req.merchantId, raw]);
+    if (m.length > 1) return res.json({ candidates: m.map((x) => ({ ...x, phone: '••••' + x.phone.slice(-4) })) });
+    if (m.length === 1) req.query.q = m[0].code;
+  }
   const c = await findCustomer(req.merchantId, req.query.q);
   if (!c) throw new HttpError(404, 'not_found', 'لم نجد عميلاً بهذا الرمز أو الرقم');
   const program = await getProgram(req.merchantId);
@@ -24,7 +36,8 @@ r.get('/lookup', ah(async (req, res) => {
   const live = bestCampaign(campaigns, c);
   res.json({ card: cardView(c, program), program: { pointsPerOmr: program.points_per_omr, redeemPoints: program.redeem_points, redeemValue: Number(program.redeem_value), cashbackPct: Number(program.cashback_pct) },
     liveCampaign: live ? { name: live.name, kind: live.kind, multiplier: live.multiplier, bonusStamps: live.bonus_stamps } : null,
-    history: (await recentTransactions(req.merchantId, c.id, 6)),
+    history: (await recentTransactions(req.merchantId, c.id, 6)).map((t, i) => ({ ...t, snapshot: undefined,
+      canUndo: i === 0 && Boolean(t.snapshot) && (req.session.kind !== 'staff' || (t.staff_id === req.session.sid && Date.now() - new Date(t.created_at) < STAFF_UNDO_MINUTES * 60000)) })),
     rewardsMenu: await listRewards(req.merchantId, true), coupons: await activeCoupons(c.id),
     notes: c.notes || null, tags: c.tags || [] });
 }));
@@ -73,6 +86,24 @@ r.post('/redeem-catalog', ah(async (req, res) => {
 r.post('/redeem-coupon', ah(async (req, res) => {
   const b = parse(z.object({ customerId: z.string(), couponId: z.string(), billOmr: zMoney.default(0), branchId: z.string().optional().nullable() }), req.body);
   res.json(await redeemCoupon(req.merchantId, { customerId: b.customerId, couponId: b.couponId, billOmr: b.billOmr, ...who(req) }));
+}));
+
+r.post('/undo', ah(async (req, res) => {
+  const b = parse(z.object({ transactionId: z.string().max(40) }), req.body);
+  res.json(await undoTransaction(req.merchantId, { transactionId: b.transactionId, actor: await actorOf(req) }));
+}));
+
+/** My shift today: what I recorded, and the last members I served (to reopen fast). */
+r.get('/today', ah(async (req, res) => {
+  const staffId = req.session.kind === 'staff' ? req.session.sid : null;
+  const where = `t.merchant_id = $1 AND (t.created_at AT TIME ZONE 'Asia/Muscat')::date = (now() AT TIME ZONE 'Asia/Muscat')::date AND ($2::text IS NULL OR t.staff_id = $2)`;
+  const s = await one(`SELECT count(*) FILTER (WHERE t.type IN ('visit','purchase'))::int AS visits, coalesce(sum(t.amount_omr),0)::float AS sales,
+      count(*) FILTER (WHERE t.type IN ('reward_redeem','catalog_redeem','coupon_redeem'))::int AS rewards, count(DISTINCT t.customer_id)::int AS customers
+    FROM transactions t WHERE ${where}`, [req.merchantId, staffId]);
+  const joined = await one(`SELECT count(*)::int AS n FROM customers WHERE merchant_id = $1 AND source = 'counter' AND (joined_at AT TIME ZONE 'Asia/Muscat')::date = (now() AT TIME ZONE 'Asia/Muscat')::date`, [req.merchantId]);
+  const recent = await q(`SELECT DISTINCT ON (c.id) c.id, c.name, c.code, c.tier, t.created_at FROM transactions t JOIN customers c ON c.id = t.customer_id WHERE ${where} AND t.type IN ('visit','purchase') ORDER BY c.id, t.created_at DESC`, [req.merchantId, staffId]);
+  recent.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  res.json({ ...s, joined: joined.n, recent: recent.slice(0, 8) });
 }));
 
 r.get('/branches', ah(async (req, res) => {

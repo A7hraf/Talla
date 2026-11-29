@@ -1,4 +1,5 @@
 import { Stars } from './Reviews.jsx';
+import { GoalsCard } from './Reports.jsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -51,6 +52,7 @@ export default function Home() {
           <Link to="/app/card" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }}>عدّل التصميم</Link>
         </section>
 
+        <GoalsCard />
         <section className="tile tile-butter span-4" style={{ minHeight: 280 }}>
           <h2>مكافآت استُبدلت</h2>
           <div className="big-num num" style={{ marginTop: 16, color: 'var(--butter-ink)', fontSize: 64 }}>{n(k.rewardsRedeemed)}</div>
@@ -194,7 +196,7 @@ function Insight({ i }) {
     if (i.action.type === 'campaign') nav('/app/offers?new=1&preset=' + i.action.preset + (i.action.weekday != null ? '&wd=' + i.action.weekday + '&sh=' + i.action.startHour + '&eh=' + i.action.endHour : ''));
     else if (i.action.type === 'team') nav('/app/team');
     else if (i.action.type === 'reviews') nav('/app/reviews?');
-    else nav('/app/customers' + (i.action.audience === 'near_premium' ? '?segment=all' : ''));
+    else nav('/app/customers' + (String(i.action.audience || '').startsWith('near_') ? '?segment=all' : ''));
   };
   return (
     <div className="row" style={{ background: tone[0], borderRadius: 18, padding: '14px 16px', alignItems: 'flex-start' }}>

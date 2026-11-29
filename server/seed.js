@@ -5,7 +5,7 @@ import './env.js';
 import { pool, one, q, id } from './db.js';
 import { hashPassword, pinLookup } from './auth.js';
 import { DEFAULT_TIERS } from './lib/loyalty.js';
-import { createCustomer, recordVisit, redeemReward, redeemPoints } from './lib/cards.js';
+import { createCustomer, recordVisit, redeemReward, redeemPoints, recomputeTiers } from './lib/cards.js';
 
 const ifEmpty = process.argv.includes('--if-empty');
 
@@ -136,11 +136,37 @@ async function seedFeatures(mid) {
 }
 
 /** Ratings, referrals and birthdays for the demo shop; added once, also to an existing demo database. */
+/** Levels with perks, card fields, monthly goals and reward cost for the demo shop (once, marked by goals). */
+async function seedLevelsAndGoals(mid) {
+  const m = await one('SELECT goals FROM merchants WHERE id = $1', [mid]);
+  if (!m || (m.goals && Object.keys(m.goals).length)) return;
+  const tiers = [
+    { key: 'regular', name: 'عادي', minPoints: 0, multiplier: 1, stampsRequired: null, perk: '' },
+    { key: 'premium', name: 'فضي', minPoints: 200, multiplier: 1.25, stampsRequired: 9, perk: 'حجم أكبر بنفس السعر' },
+    { key: 'gold', name: 'ذهبي', minPoints: 400, multiplier: 1.5, stampsRequired: 8, cashbackPct: 3, perk: 'أولوية في الطلب' },
+    { key: 'vip', name: 'VIP', minPoints: 700, multiplier: 2, stampsRequired: 6, cashbackPct: 5, perk: 'قهوة مجانية في عيد ميلادك + دعوات للتذوق' }
+  ];
+  const p = await one('SELECT design FROM programs WHERE merchant_id = $1', [mid]);
+  const design = p.design || {};
+  if (!design.fields) {
+    design.fields = { header: 'stamps', front: ['name', 'level', 'points', 'c_wifi'], back: ['nextLevel', 'perk', 'c_wifi', 'about', 'hours', 'phone', 'instagram', 'branches', 'terms', 'link'],
+      custom: [{ id: 'c_wifi', label: 'واي فاي', value: 'Alwaha-Guest' }] };
+  }
+  if (design.tiers && !design.tiers.gold) design.tiers.gold = { custom: true, layout: 'stamps', stampIcon: 'crown', stampStyle: 'coin', slotShape: 'hexagon', pattern: 'islamic', bg: '#3A2A10', fg: '#FFF4DA', label: '#E8C77A', stampBg: '#5A4320', stampBg2: '#2A1E0A', slot: '#F3DDA0' };
+  await q('UPDATE programs SET tiers = $1, tier_metric = $2, reward_cost_omr = 0.45, design = $3 WHERE merchant_id = $4', [JSON.stringify(tiers), 'points', JSON.stringify(design), mid]);
+  await recomputeTiers(mid);
+  const last = await one(`SELECT count(*) FILTER (WHERE type IN ('visit','purchase'))::int AS visits, coalesce(sum(amount_omr), 0)::float AS sales FROM transactions WHERE merchant_id = $1 AND created_at > now() - interval '30 days'`, [mid]);
+  const joined = await one(`SELECT count(*)::int AS n FROM customers WHERE merchant_id = $1 AND joined_at > now() - interval '30 days'`, [mid]);
+  const up = (v, step) => Math.max(step, Math.ceil((v * 1.15) / step) * step);
+  await q('UPDATE merchants SET goals = $1 WHERE id = $2', [JSON.stringify({ members: up(joined.n, 10), visits: up(last.visits, 50), sales: up(last.sales, 100) }), mid]);
+}
+
 async function seedGrowth() {
   const m = await one("SELECT id FROM merchants WHERE slug = 'alwaha'");
   if (!m) return;
   await seedDesign();
   await seedFeatures(m.id);
+  await seedLevelsAndGoals(m.id);
   const has = await one('SELECT count(*)::int AS n FROM feedback WHERE merchant_id = $1', [m.id]);
   if (has.n > 0) return;
   const visits = await q(`SELECT DISTINCT ON (customer_id) id, customer_id, branch_id, staff_id, created_at FROM transactions

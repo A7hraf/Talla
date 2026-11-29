@@ -11,7 +11,9 @@ import { listRewards, issueCoupons, REWARD_ICONS, activeCoupons } from '../lib/e
 import { smartScore, segmentSql, SEGMENTS } from '../lib/smart.js';
 import { AUTOMATIONS, automationsFor, createApiKey, emit, afterJoin } from '../lib/automations.js';
 import crypto from 'node:crypto';
-import { getProgram, cardView, createCustomer, adjustCustomer, recentTransactions, THEMES, COLORS } from '../lib/cards.js';
+import { report, goalsProgress } from '../lib/reports.js';
+import { undoTransaction, auditLog } from '../lib/undo.js';
+import { recomputeTiers, getProgram, cardView, createCustomer, adjustCustomer, recentTransactions, THEMES, COLORS } from '../lib/cards.js';
 import { dashboard, insights, askAssistant } from '../lib/analytics.js';
 import { sendWhatsapp, whatsappReady } from '../lib/messaging.js';
 import { appleReady, googleReady } from '../lib/wallet.js';
@@ -43,7 +45,7 @@ r.put('/merchant/info', requireOwner, ah(async (req, res) => {
 
 r.get('/assets', ah(async (req, res) => res.json({ assets: await listAssets(req.merchantId) })));
 r.post('/assets', requireOwner, ah(async (req, res) => {
-  const b = parse(z.object({ kind: z.enum(['logo', 'banner', 'stamp_bg', 'reward']), dataUrl: z.string().max(2400000) }), req.body);
+  const b = parse(z.object({ kind: z.enum(['logo', 'banner', 'stamp_bg', 'reward', 'stamp', 'story']), dataUrl: z.string().max(2400000) }), req.body);
   res.status(201).json({ asset: await saveAsset(req.merchantId, b.kind, b.dataUrl) });
 }));
 
@@ -54,7 +56,8 @@ r.put('/merchant', requireOwner, ah(async (req, res) => {
   res.json({ merchant: m });
 }));
 
-const zTier = z.object({ key: z.string().regex(/^[a-z_]{2,20}$/), name: z.string().trim().min(1).max(20), minPoints: z.coerce.number().int().min(0), multiplier: z.coerce.number().min(1).max(5), stampsRequired: z.coerce.number().int().min(4).max(20).nullable() });
+const zTier = z.object({ key: z.string().regex(/^[a-z_]{2,20}$/), name: z.string().trim().min(1).max(20), minPoints: z.coerce.number().min(0).max(10000000), multiplier: z.coerce.number().min(1).max(5),
+  stampsRequired: z.coerce.number().int().min(4).max(20).nullable(), cashbackPct: z.coerce.number().min(0).max(50).nullable().optional(), perk: z.string().trim().max(80).nullable().optional() });
 
 r.put('/program', requireOwner, ah(async (req, res) => {
   const b = parse(z.object({
@@ -68,14 +71,20 @@ r.put('/program', requireOwner, ah(async (req, res) => {
     stampCooldownMin: z.coerce.number().int().min(0).max(1440).default(0), dailyStampLimit: z.coerce.number().int().min(0).max(20).default(0),
     pointsExpiryDays: z.coerce.number().int().min(0).max(1095).default(0),
     challenge: z.object({ active: z.boolean().default(false), visits: z.coerce.number().int().min(2).max(20).default(3), days: z.coerce.number().int().min(1).max(90).default(14), bonus: z.coerce.number().int().min(1).max(5).default(1) }).optional(),
-    tiers: z.array(zTier).min(1).max(5)
+    tiers: z.array(zTier).min(1).max(8),
+    tierMetric: z.enum(['points', 'visits', 'spend', 'cards']).default('points'),
+    rewardCostOmr: z.coerce.number().min(0).max(1000).optional()
   }), req.body);
-  const tiers = sortedTiers(b.tiers);
-  if (tiers[0].minPoints !== 0) throw new HttpError(400, 'invalid_tiers', 'أول فئة يجب أن تبدأ من 0 نقطة');
+  const tiers = sortedTiers(b.tiers).map((t) => ({ ...t, cashbackPct: t.cashbackPct === undefined || t.cashbackPct === '' ? null : t.cashbackPct, perk: t.perk || null }));
+  if (tiers[0].minPoints !== 0) throw new HttpError(400, 'invalid_tiers', 'أول مستوى يجب أن يبدأ من 0');
+  if (tiers[0].key !== 'regular') throw new HttpError(400, 'invalid_tiers', 'المستوى الأول لا يمكن حذفه');
+  if (new Set(tiers.map((t) => t.key)).size !== tiers.length) throw new HttpError(400, 'invalid_tiers', 'مستويان بنفس المعرّف');
+  if (new Set(tiers.map((t) => t.minPoints)).size !== tiers.length) throw new HttpError(400, 'invalid_tiers', 'لكل مستوى حدّ مختلف عن غيره');
   const prev = await getProgram(req.merchantId);
   const design = b.design ? normalizeDesign(b.design) : prev.designN;
-  if (design.logoAssetId || design.base.bannerAssetId || design.base.stampImageAssetId) {
-    const ids = [design.logoAssetId, design.base.bannerAssetId, design.base.stampImageAssetId, ...Object.values(design.tiers).flatMap((t) => [t.bannerAssetId, t.stampImageAssetId])].filter(Boolean);
+  const styleIds = (t) => [t.bannerAssetId, t.stampImageAssetId, t.stampIconAssetId, t.rewardIconAssetId, ...(t.storyAssetIds || [])];
+  const ids = [...new Set([design.logoAssetId, ...styleIds(design.base), ...Object.values(design.tiers).flatMap(styleIds)].filter(Boolean))];
+  if (ids.length) {
     const own = await q('SELECT id FROM assets WHERE merchant_id = $1 AND id = ANY($2::text[])', [req.merchantId, ids]);
     if (own.length !== new Set(ids).size) throw new HttpError(400, 'bad_asset', 'صورة غير موجودة');
   }
@@ -86,7 +95,10 @@ r.put('/program', requireOwner, ah(async (req, res) => {
       cashback_pct=$8, welcome_stamps=$9, tiers=$10, referral_stamps=$12, birthday_stamps=$13, feedback_enabled=$14, updated_at=now() WHERE merchant_id=$11 RETURNING *`,
     [b.theme, b.color, b.stampsRequired, b.rewardText, b.pointsPerOmr, b.redeemPoints, b.redeemValue, b.cashbackPct, b.welcomeStamps, JSON.stringify(tiers), req.merchantId,
       b.referralStamps, b.birthdayStamps, b.feedbackEnabled]);
-  res.json({ program: p });
+  const changedLevels = prev.tier_metric !== b.tierMetric || JSON.stringify(sortedTiers(prev.tiers).map((t) => [t.key, Number(t.minPoints)])) !== JSON.stringify(tiers.map((t) => [t.key, Number(t.minPoints)]));
+  await q('UPDATE programs SET tier_metric = $1, reward_cost_omr = coalesce($3, reward_cost_omr) WHERE merchant_id = $2', [b.tierMetric, req.merchantId, b.rewardCostOmr ?? null]);
+  const moved = changedLevels ? await recomputeTiers(req.merchantId) : 0;
+  res.json({ program: { ...p, tier_metric: b.tierMetric }, moved });
 }));
 
 // ---------- ratings ----------
@@ -195,6 +207,20 @@ r.post('/webhooks/test', requireOwner, ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- reports, goals, undo ----------
+r.get('/reports', ah(async (req, res) => res.json(await report(req.merchantId, { days: req.query.days, branchId: req.query.branch || null }))));
+r.get('/goals', ah(async (req, res) => res.json({ goals: await goalsProgress(req.merchantId) })));
+r.put('/goals', requireOwner, ah(async (req, res) => {
+  const b = parse(z.object({ members: z.coerce.number().int().min(0).max(1000000).default(0), visits: z.coerce.number().int().min(0).max(10000000).default(0), sales: z.coerce.number().min(0).max(100000000).default(0) }), req.body);
+  await q('UPDATE merchants SET goals = $1 WHERE id = $2', [JSON.stringify(b), req.merchantId]);
+  res.json({ goals: await goalsProgress(req.merchantId) });
+}));
+r.post('/activity/:id/undo', requireOwner, ah(async (req, res) => {
+  const u = await one('SELECT name FROM users WHERE id = $1', [req.session.uid]);
+  res.json(await undoTransaction(req.merchantId, { transactionId: req.params.id, actor: { kind: 'user', id: req.session.uid, name: u ? u.name : 'المالك' } }));
+}));
+r.get('/audit', ah(async (req, res) => res.json({ audit: await auditLog(req.merchantId) })));
+
 // ---------- activity log ----------
 function activityWhere(req) {
   const params = [req.merchantId]; let w = 't.merchant_id = $1';
@@ -208,7 +234,11 @@ function activityWhere(req) {
   return { w, params };
 }
 const ACT_SQL = (w) => `SELECT t.id, t.type, t.created_at, t.amount_omr, t.points_delta, t.stamps_delta, t.rewards_delta, t.discount_omr, t.cashback_delta, t.flagged, t.note,
-  c.name AS customer, c.id AS customer_id, c.code, s.name AS staff, b.name AS branch FROM transactions t JOIN customers c ON c.id = t.customer_id
+  c.name AS customer, c.id AS customer_id, c.code, s.name AS staff, b.name AS branch,
+  (t.snapshot IS NOT NULL AND t.type IN ('visit','purchase','reward_redeem','points_redeem','cashback_redeem','catalog_redeem','coupon_redeem') AND t.created_at > now() - interval '7 days'
+    AND NOT EXISTS (SELECT 1 FROM transactions l WHERE l.customer_id = t.customer_id AND l.id <> t.id AND l.created_at > t.created_at
+      AND NOT (l.type IN ('birthday_gift','challenge_bonus','tier_up') AND l.created_at <= t.created_at + interval '3 seconds'))) AS can_undo
+  FROM transactions t JOIN customers c ON c.id = t.customer_id
   LEFT JOIN staff s ON s.id = t.staff_id LEFT JOIN branches b ON b.id = t.branch_id WHERE ${w} ORDER BY t.created_at DESC`;
 r.get('/activity', ah(async (req, res) => {
   const { w, params } = activityWhere(req);

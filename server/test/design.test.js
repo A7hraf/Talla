@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeDesign, styleFor, stripSvg, progressIndex, PRESETS } from '../../shared/design.js';
+import { normalizeDesign, styleFor, stripSvg, progressIndex, PRESETS, countUnit, STAMP_STYLES, SLOT_SHAPES, fieldRow } from '../../shared/design.js';
 import { smartScore, segmentSql } from '../lib/smart.js';
 
 test('old programs keep their story theme and get matching colours', () => {
@@ -18,7 +18,8 @@ test('bad input is cleaned, tiers inherit what they do not set', () => {
   assert.equal(styleFor(d, 'vip').stampIcon, 'cup');
   assert.equal(styleFor(d, 'regular').bg, d.base.bg);
   assert.ok(!d.tiers['Bad Key']);
-  assert.deepEqual(d.front, ['points', 'tier', 'stamps']);
+  // old `front` lists move into fields.front; unknown entries are dropped and the list is capped at 4
+  assert.deepEqual(d.fields.front, ['name', 'points', 'level', 'stamps']);
 });
 
 test('stamp grid draws one slot per stamp and a gift last', () => {
@@ -43,4 +44,31 @@ test('churn risk follows the customer’s own rhythm', () => {
   assert.equal(smartScore({ visits: 1, joined_at: '2026-11-01', last_visit_at: '2026-11-01' }, now).risk, 'new');
   assert.deepEqual(segmentSql('tag:VIP').params, ['VIP']);
   assert.equal(segmentSql('nonsense').sql, 'TRUE');
+});
+
+test('Arabic counts read naturally', () => {
+  assert.equal(countUnit(1, 'زيارة'), '1 زيارة');
+  assert.equal(countUnit(2, 'زيارة'), 'زيارتان');
+  assert.equal(countUnit(5, 'زيارة'), '5 زيارات');
+  assert.equal(countUnit(11, 'زيارة'), '11 زيارة');
+  assert.equal(countUnit(3.5, 'ر.ع'), '3.500 ر.ع');
+});
+
+test('every stamp style and slot shape draws a clean strip with unique ids', () => {
+  for (const stampStyle of STAMP_STYLES) for (const slotShape of SLOT_SHAPES) {
+    const st = { ...normalizeDesign({}).base, layout: 'stamps', stampIcon: 'cup', stampStyle, slotShape };
+    const a = stripSvg(st, { stamps: 4, required: 10, rewards: 1 }, { uid: 'a' });
+    const b = stripSvg(st, { stamps: 4, required: 10, rewards: 1 }, { uid: 'b' });
+    assert.ok(a.startsWith('<svg') && a.endsWith('</svg>'), stampStyle + '/' + slotShape);
+    const ids = (s) => [...s.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(ids(a).filter((x) => ids(b).includes(x)).length, 0, 'ids collide for ' + stampStyle);
+    assert.ok(!a.includes('undefined') && !a.includes('NaN'), stampStyle + '/' + slotShape);
+  }
+});
+
+test('custom fields the owner adds appear on the card', () => {
+  const d = normalizeDesign({ fields: { header: 'points', front: ['name', 'c_wifi'], back: ['c_wifi'], custom: [{ id: 'c_wifi', label: 'واي فاي', value: 'alwaha2026' }] } });
+  assert.deepEqual(d.fields.front, ['name', 'c_wifi']);
+  const row = fieldRow('c_wifi', {}, { custom: d.fields.custom });
+  assert.equal(row.value, 'alwaha2026');
 });

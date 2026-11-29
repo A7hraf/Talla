@@ -1,7 +1,7 @@
 // Rewards menu (spend points on items), coupons, and points expiry.
 import { one, q, tx, id } from '../db.js';
 import { HttpError } from './util.js';
-import { getProgram, cardView } from './cards.js';
+import { getProgram, cardView, snap } from './cards.js';
 
 export const REWARD_ICONS = ['cup', 'burger', 'juice', 'cake', 'perfume', 'flower', 'dumbbell', 'car', 'gift', 'heart', 'star', 'mascot'];
 
@@ -17,8 +17,8 @@ export async function redeemCatalog(merchantId, { customerId, rewardId, branchId
     if (!cust) throw new HttpError(404, 'customer_not_found');
     if (cust.points < rw.points) throw new HttpError(409, 'not_enough_points', 'النقاط لا تكفي. يحتاج ' + (rw.points - cust.points) + ' نقطة أخرى');
     const updated = await c.one('UPDATE customers SET points = points - $1 WHERE id = $2 RETURNING *', [rw.points, cust.id]);
-    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, points_delta, note) VALUES ($1,$2,$3,$4,$5,'catalog_redeem',$6,$7)`,
-      [id(), merchantId, cust.id, branchId, staffId, -rw.points, rw.name]);
+    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, points_delta, note, snapshot) VALUES ($1,$2,$3,$4,$5,'catalog_redeem',$6,$7,$8)`,
+      [id(), merchantId, cust.id, branchId, staffId, -rw.points, rw.name, snap(cust)]);
     return { reward: rw, card: cardView(updated, program) };
   });
 }
@@ -54,8 +54,8 @@ export async function redeemCoupon(merchantId, { customerId, couponId, branchId 
     if (Number(cp.min_bill) > 0 && Number(billOmr) < Number(cp.min_bill)) throw new HttpError(409, 'min_bill', 'الحد الأدنى للفاتورة ' + Number(cp.min_bill).toFixed(3) + ' ر.ع');
     const discount = cp.kind === 'percent' ? Math.round(Number(billOmr) * Number(cp.value) * 10) / 1000 : cp.kind === 'amount' ? Number(cp.value) : 0;
     await c.q('UPDATE coupons SET used_at = now(), used_branch_id = $2, used_staff_id = $3 WHERE id = $1', [cp.id, branchId, staffId]);
-    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, discount_omr, note) VALUES ($1,$2,$3,$4,$5,'coupon_redeem',$6,$7)`,
-      [id(), merchantId, customerId, branchId, staffId, discount || null, cp.title]);
+    await c.q(`INSERT INTO transactions (id, merchant_id, customer_id, branch_id, staff_id, type, discount_omr, note, snapshot) VALUES ($1,$2,$3,$4,$5,'coupon_redeem',$6,$7,$8)`,
+      [id(), merchantId, customerId, branchId, staffId, discount || null, cp.title, JSON.stringify({ couponId: cp.id })]);
     return { coupon: cp, discountOmr: discount };
   });
 }

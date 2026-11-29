@@ -35,7 +35,7 @@ export async function saveAsset(merchantId, kind, dataUrl) {
   const row = await one('INSERT INTO assets (id, merchant_id, kind, mime, data, width, height) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, kind, mime, width, height, created_at',
     [id(), merchantId, kind, mime, buf, width, height]);
   // keep the 12 most recent of each kind
-  await q(`DELETE FROM assets WHERE merchant_id = $1 AND kind = $2 AND id NOT IN (SELECT id FROM assets WHERE merchant_id = $1 AND kind = $2 ORDER BY created_at DESC LIMIT 12)`, [merchantId, kind]);
+  await q(`DELETE FROM assets WHERE merchant_id = $1 AND kind = $2 AND id NOT IN (SELECT id FROM assets WHERE merchant_id = $1 AND kind = $2 ORDER BY created_at DESC LIMIT $3)`, [merchantId, kind, kind === 'story' || kind === 'stamp' ? 40 : 12]);
   return row;
 }
 

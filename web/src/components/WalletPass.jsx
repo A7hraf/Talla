@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { MerchantBadge, Icon } from '../ui.jsx';
 import { n, omr } from '../fmt.js';
-import { normalizeDesign, storyFolder, stripSvg, styleFor } from '../../../shared/design.js';
+import { normalizeDesign, storySrc, stripSvg, styleFor, fieldRow, headerRow, DEFAULT_FIELDS } from '../../../shared/design.js';
 
 export function stripSrc(theme, color, idx) { return '/strips/' + (theme === 'house' ? 'house-' + (color || 'teal') : theme) + '/' + idx + '.jpg'; }
 
@@ -15,40 +15,32 @@ export function consoleCard(merchant, program, tierKey = 'regular') {
   };
 }
 
-const FIELD = {
-  name: (c) => ['العضو', c.name],
-  tier: (c) => ['الفئة', c.tierName || 'عادي'],
-  points: (c) => ['النقاط', n(c.points || 0)],
-  cashback: (c) => ['كاش باك', omr(c.cashback || 0)],
-  stamps: (c) => ['الأختام', (c.rewards ? c.stampsRequired : c.stamps) + '/' + c.stampsRequired],
-  reward: (c) => ['المكافأة', c.rewards > 0 ? 'جاهزة' : 'بعد ' + Math.max(0, c.stampsRequired - c.stamps)]
-};
-
-/** The card as the customer sees it in Apple Wallet: header, picture strip, fields, QR. Back side shows shop info. */
-export default function WalletPass({ merchant, style: styleProp, design, card, width = 340, qrSrc, theme, color, side = 'front', branches = [], hideQr = false }) {
+/** The card as the customer sees it in Apple Wallet: header, picture strip, the shop's chosen fields, QR. Back side: the shop's back fields. */
+export default function WalletPass({ merchant, style: styleProp, design, card, width = 340, qrSrc, theme, color, side = 'front', branches = [], hideQr = false, link = null }) {
   const style = styleProp || normalizeDesign(null, { theme, color }).base;
-  const front = (design && design.front) || ['tier', 'points'];
-  const showName = !design || design.showName !== false;
+  const fields = (design && design.fields) || DEFAULT_FIELDS;
   const idx = card.stripIndex ?? 0;
-  const svg = useMemo(() => (style.layout === 'story' ? null : stripSvg(style, { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards })), [style, card.stamps, card.stampsRequired, card.rewards]);
+  const logoHref = merchant.logoUrl || null;
+  const svg = useMemo(() => (style.layout === 'story' ? null : stripSvg(style, { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards }, { logo: logoHref })), [style, card.stamps, card.stampsRequired, card.rewards, logoHref]);
   const L = { fontSize: 11, color: style.label, letterSpacing: 0.2 };
-  const fields = [...(showName ? ['name'] : []), ...front.filter((f) => f !== 'name')].slice(0, 3);
-  const title = (merchant.logoText || merchant.name);
+  const ctx = { info: merchant.info || {}, custom: fields.custom, branches, link };
+  const front = fields.front.map((f) => fieldRow(f, card, ctx)).filter(Boolean);
+  const head = headerRow(fields.header, card);
+  const title = merchant.logoText || merchant.name;
   const shell = { width, maxWidth: '100%', borderRadius: 16, overflow: 'hidden', color: style.fg, background: style.bg, boxShadow: '0 24px 50px -22px rgba(16,49,47,.6)', transition: 'background .3s ease, color .3s ease' };
 
   if (side === 'back') {
-    const info = merchant.info || {};
-    const rows = [['about', 'عن المحل'], ['hours', 'ساعات العمل'], ['phone', 'الهاتف'], ['whatsapp', 'واتساب'], ['website', 'الموقع'], ['instagram', 'إنستغرام'], ['terms', 'الشروط']].filter(([k]) => info[k]);
+    const rows = fields.back.map((f) => fieldRow(f, card, ctx)).filter(Boolean);
     return (
       <div style={{ ...shell, background: '#F7F7F5', color: '#10312F', minHeight: width * 1.25, padding: '18px 18px 22px' }}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}><b>{title}</b><span style={{ fontSize: 12, color: '#5B6F6D' }}>خلف البطاقة</span></div>
-        {rows.length === 0 && branches.length === 0 && <p style={{ fontSize: 13, color: '#5B6F6D' }}>أضف معلومات المحل (الساعات، الهاتف، إنستغرام…) لتظهر هنا.</p>}
-        {rows.map(([k, l]) => <div key={k} style={{ padding: '9px 0', borderTop: '1px solid #E4E8E7' }}><div style={{ fontSize: 11, color: '#5B6F6D' }}>{l}</div><div style={{ fontSize: 14, whiteSpace: 'pre-wrap', direction: ['website', 'instagram', 'phone', 'whatsapp'].includes(k) ? 'ltr' : undefined, textAlign: 'right' }}>{info[k]}</div></div>)}
-        {branches.length > 0 && <div style={{ padding: '9px 0', borderTop: '1px solid #E4E8E7' }}><div style={{ fontSize: 11, color: '#5B6F6D' }}>الفروع</div>{branches.map((b, i) => <div key={i} style={{ fontSize: 14 }}>{b.name}{b.address ? ' · ' + b.address : ''}</div>)}</div>}
+        {rows.length === 0 && <p style={{ fontSize: 13, color: '#5B6F6D' }}>اختر ما يظهر هنا من «حقول البطاقة».</p>}
+        {rows.map((f) => <div key={f.id} style={{ padding: '9px 0', borderTop: '1px solid #E4E8E7' }}><div style={{ fontSize: 11, color: '#5B6F6D' }}>{f.label}</div><div style={{ fontSize: 14, whiteSpace: 'pre-wrap', direction: ['website', 'instagram', 'phone', 'whatsapp', 'link'].includes(f.id) ? 'ltr' : undefined, textAlign: 'right', wordBreak: 'break-word' }}>{f.value}</div></div>)}
       </div>
     );
   }
 
+  const storyImg = style.layout === 'story' ? storySrc(style, idx) : null;
   return (
     <div style={shell}>
       <div className="row" style={{ justifyContent: 'space-between', padding: '14px 16px 12px', gap: 10 }}>
@@ -56,14 +48,14 @@ export default function WalletPass({ merchant, style: styleProp, design, card, w
           {merchant.logoUrl ? <img src={merchant.logoUrl} alt="" style={{ height: 30, maxWidth: 110, objectFit: 'contain', borderRadius: 6 }} /> : <MerchantBadge letter={merchant.logoLetter} color={merchant.logoColor} size={30} />}
           <b style={{ fontWeight: 600, fontSize: 16, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</b>
         </div>
-        <div style={{ textAlign: 'left', lineHeight: 1.15, flex: 'none' }}><div style={L}>الطلّات</div><div className="num" style={{ fontSize: 20, fontWeight: 500 }}>{card.rewards ? card.stampsRequired : card.stamps}/{card.stampsRequired}</div></div>
+        {head && <div style={{ textAlign: 'left', lineHeight: 1.15, flex: 'none', maxWidth: '45%' }}><div style={L}>{head.label}</div><div className="num" style={{ fontSize: 20, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{head.value}</div></div>}
       </div>
       {style.layout === 'story'
-        ? <img src={'/strips/' + storyFolder(style) + '/' + idx + '.jpg'} alt={card.rewards > 0 ? 'المكافأة جاهزة' : card.stamps + ' من ' + card.stampsRequired} style={{ width: '100%', aspectRatio: '1125 / 369', display: 'block', objectFit: 'cover' }} />
+        ? (storyImg ? <img src={storyImg} alt={card.rewards > 0 ? 'المكافأة جاهزة' : card.stamps + ' من ' + card.stampsRequired} style={{ width: '100%', aspectRatio: '1125 / 369', display: 'block', objectFit: 'cover' }} /> : <div style={{ aspectRatio: '1125 / 369', background: style.stampBg, display: 'grid', placeItems: 'center', fontSize: 13, color: style.label }}>ارفع صور قصتك</div>)
         : <div role="img" aria-label={card.stamps + ' من ' + card.stampsRequired} style={{ width: '100%', aspectRatio: '1125 / 369', lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block" ') }} />}
-      <div style={{ display: 'grid', gridTemplateColumns: fields.length === 3 ? '1.3fr 1fr 1fr' : fields.length === 2 ? '1.3fr 1fr' : '1fr', gap: 10, padding: '14px 16px 4px' }}>
-        {fields.map((f) => { const [l, v] = FIELD[f](card); return <div key={f} style={{ minWidth: 0 }}><div style={L}>{l}</div><div className={f === 'name' ? '' : 'num'} style={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</div></div>; })}
-      </div>
+      {front.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: front.length === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: '10px 14px', padding: '14px 16px 4px' }}>
+        {front.map((f) => <div key={f.id} style={{ minWidth: 0 }}><div style={L}>{f.label}</div><div className="num" style={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.value}</div></div>)}
+      </div>}
       {hideQr ? <div style={{ height: 16 }} /> : <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 0 18px' }}>
         <div style={{ background: '#fff', borderRadius: 10, padding: 8, lineHeight: 0 }}>
           {qrSrc ? <img src={qrSrc} alt={'رمز البطاقة ' + (card.code || '')} width="112" height="112" /> : <PlaceholderQr />}
@@ -75,10 +67,10 @@ export default function WalletPass({ merchant, style: styleProp, design, card, w
 }
 
 /** Just the picture strip (story image or generated stamp/banner SVG). */
-export function Strip({ style, card, className, radius = 18 }) {
-  const svg = useMemo(() => (style && style.layout !== 'story' ? stripSvg(style, { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards }) : null), [style, card.stamps, card.stampsRequired, card.rewards]);
+export function Strip({ style, card, className, radius = 18, logo = null }) {
+  const svg = useMemo(() => (style && style.layout !== 'story' ? stripSvg(style, { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards }, { logo }) : null), [style, card.stamps, card.stampsRequired, card.rewards, logo]);
   const box = { width: '100%', borderRadius: radius, overflow: 'hidden', display: 'block', aspectRatio: '1125/369' };
-  if (!style || style.layout === 'story') return <img className={className} src={style ? '/strips/' + storyFolder(style) + '/' + (card.stripIndex ?? 0) + '.jpg' : card.strip} alt="" style={{ ...box, objectFit: 'cover' }} />;
+  if (!style || style.layout === 'story') return <img className={className} src={style ? storySrc(style, card.stripIndex ?? 0) || '' : card.strip} alt="" style={{ ...box, objectFit: 'cover', background: style ? style.stampBg : undefined }} />;
   return <div className={className} aria-hidden="true" style={{ ...box, lineHeight: 0 }} dangerouslySetInnerHTML={{ __html: svg.replace('<svg ', '<svg style="width:100%;height:100%;display:block" ') }} />;
 }
 

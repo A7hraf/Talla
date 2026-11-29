@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useSession } from '../../App.jsx';
 import { Field, Icon, Logo, MerchantBadge, Modal, Spinner, StampDots, useToast } from '../../ui.jsx';
-import { n, omr, TIER_CHIP, TX_LABEL, ago } from '../../fmt.js';
+import { n, omr, TIER_CHIP, TX_LABEL, ago, leftText } from '../../fmt.js';
 import { Strip } from '../../components/WalletPass.jsx';
 
 export default function Cashier() {
@@ -60,24 +60,32 @@ function Counter() {
   const [result, setResult] = useState(null);
   const [redeem, setRedeem] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [candidates, setCandidates] = useState(null);
+  const [today, setToday] = useState(null);
+  const loadToday = () => api.get('/api/staff/today').then(setToday).catch(() => {});
   const [branches, setBranches] = useState([]);
   const [branchId, setBranchId] = useState(() => (me.user.kind === 'staff' ? me.user.branch_id : null) || localStorage.getItem('talla_branch') || '');
   const m = me.merchant;
   useEffect(() => { api.get('/api/staff/branches').then((r) => { setBranches(r.branches); if (!branchId && r.branches[0]) setBranchId(r.branches[0].id); }).catch(() => {}); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (branchId) try { localStorage.setItem('talla_branch', branchId); } catch { /* ignore */ } }, [branchId]);
+  useEffect(() => { loadToday(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lookup = async (q) => {
     const v = (q ?? query).trim(); if (!v) return;
     setBusy(true); setResult(null);
-    try { setFound(await api.get('/api/staff/lookup?q=' + encodeURIComponent(v))); setAmount(''); } catch (x) { setFound(null); toast(x.message, 'err'); } finally { setBusy(false); }
+    try {
+      const res = await api.get('/api/staff/lookup?q=' + encodeURIComponent(v));
+      if (res.candidates) { setCandidates(res.candidates); setFound(null); return; }
+      setCandidates(null); setFound(res); setAmount('');
+    } catch (x) { setFound(null); toast(x.message, 'err'); } finally { setBusy(false); }
   };
   const refreshFound = async (card) => { const r = await api.get('/api/staff/lookup?q=' + encodeURIComponent(card.code)); setFound(r); };
   const visit = async (e) => {
     e.preventDefault(); setBusy(true);
     try {
       const r = await api.post('/api/staff/visit', { customerId: found.card.id, amountOmr: Number(amount) || 0, branchId: branchId || null });
-      setResult(r.result); setAmount(''); await refreshFound(r.card);
+      setResult(r.result); setAmount(''); await refreshFound(r.card); loadToday();
       toast(r.result.rewardsDelta > 0 ? 'اكتملت البطاقة! ' + found.card.rewardText + ' جاهزة' : 'سُجّلت الزيارة · +' + r.result.pointsDelta + ' نقطة');
     } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
   };
@@ -98,7 +106,13 @@ function Counter() {
       toast(kind === 'reward' ? 'صُرفت ' + found.card.rewardText : 'خصم ' + omr(r.result.discountOmr) + ' من الفاتورة');
     } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
   };
+  const undo = async (t) => {
+    if (!window.confirm('التراجع عن «' + (TX_LABEL[t.type] || t.type) + '» لـ ' + found.card.name + '؟ ترجع أرصدته كما كانت.')) return;
+    setBusy(true);
+    try { const r = await api.post('/api/staff/undo', { transactionId: t.id }); setResult(null); await refreshFound(r.card); loadToday(); toast('تم التراجع'); } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
+  };
   const c = found && found.card;
+  const lastUndo = found && found.history && found.history.find((t) => t.canUndo);
   return (
     <div style={{ minHeight: '100vh', padding: 14, display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 760, margin: '0 auto' }}>
       <header className="tile row" style={{ padding: '12px 16px', justifyContent: 'space-between' }}>
@@ -110,15 +124,29 @@ function Counter() {
         </div>
       </header>
 
+      {today && (
+        <div className="shift-bar num" aria-label="ورديتي اليوم">
+          <span><b>{today.visits}</b> زيارة</span><span><b>{omr(today.sales)}</b></span><span><b>{today.rewards}</b> مكافأة</span><span><b>{today.joined}</b> عضو جديد</span>
+        </div>
+      )}
       <section className="tile tile-mint" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <button className="btn btn-primary btn-lg btn-block" onClick={() => setScan(true)}><Icon name="camera" />امسح بطاقة العميل</button>
         <form className="row" onSubmit={(e) => { e.preventDefault(); lookup(); }}>
           <label htmlFor="q" className="sr">رمز البطاقة أو رقم الهاتف</label>
-          <input id="q" className="input ltr" autoComplete="off" placeholder="رمز البطاقة أو رقم الهاتف" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input id="q" className="input ltr" autoComplete="off" inputMode="text" placeholder="رمز البطاقة، الهاتف، أو آخر 4 أرقام" value={query} onChange={(e) => setQuery(e.target.value)} />
           <button className="btn btn-soft" disabled={busy}>ابحث</button>
         </form>
         <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}><Icon name="plus" size={16} />تسجيل عميل جديد</button>
+        {today && today.recent.length > 0 && !c && (
+          <div><span className="label">خدمتهم اليوم</span><div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 6 }}>{today.recent.map((x) => <button key={x.id} className="chip-btn" onClick={() => { setQuery(x.code); lookup(x.code); }}>{x.name}</button>)}</div></div>
+        )}
       </section>
+      {candidates && (
+        <section className="tile" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3>أكثر من عميل بهذه الأرقام. من هو؟</h3>
+          {candidates.map((x) => <button key={x.id} className="cand" onClick={() => { setCandidates(null); setQuery(x.code); lookup(x.code); }}><b>{x.name}</b><span className="hint ltr">{x.phone}</span><span className="hint">{x.last_visit_at ? ago(x.last_visit_at) : 'لم يزر'}</span></button>)}
+        </section>
+      )}
 
       {busy && !c && <Spinner />}
       {c && (
@@ -139,6 +167,9 @@ function Counter() {
               <Icon name="check" /><span className="num">+{1 + (result.bonusStamps || 0)} ختم · +{result.pointsDelta} نقطة{result.cashbackDelta ? ' · كاش باك ' + omr(result.cashbackDelta) : ''}{result.tierChanged ? ' · ترقّى إلى ' + c.tierName + '!' : ''}{result.flagged ? ' · سُجّلت كعملية تحتاج مراجعة' : ''}</span>
             </div>
           )}
+          {lastUndo && (
+            <button className="btn btn-ghost btn-sm undo-btn" disabled={busy} onClick={() => undo(lastUndo)}><Icon name="undo" size={16} />تراجع عن آخر عملية ({TX_LABEL[lastUndo.type] || lastUndo.type})</button>
+          )}
           {result && result.birthdayStamps > 0 && (
             <div role="status" className="row pop" style={{ background: '#FFE6A8', borderRadius: 16, padding: '12px 14px' }}><Icon name="cake" /><span>عيد ميلاد سعيد! أُضيفت {result.birthdayStamps} أختام هدية. هنّئ {c.name.split(' ')[0]}.</span></div>
           )}
@@ -152,6 +183,7 @@ function Counter() {
             <Field label="مبلغ الفاتورة (ر.ع)" id="amt" hint={'يكسب ' + n(Math.floor((Number(amount) || 0) * found.program.pointsPerOmr * c.multiplier * (found.liveCampaign && found.liveCampaign.kind === 'multiplier' ? found.liveCampaign.multiplier : 1))) + ' نقطة + ختم. اتركه فارغاً لختم فقط.'}>
               <input id="amt" className="input ltr num" inputMode="decimal" placeholder="0.000" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ height: 56, fontSize: 22 }} />
             </Field>
+            <div className="row quick-amt" style={{ flexWrap: 'wrap', gap: 6 }}>{[0.5, 1, 2, 5].map((v) => <button type="button" key={v} dir="ltr" className="chip-btn num" onClick={() => setAmount(String(Math.round(((Number(amount) || 0) + v) * 1000) / 1000))}>+{v}</button>)}{amount && <button type="button" className="chip-btn" onClick={() => setAmount('')}>مسح</button>}</div>
             <button className="btn btn-sun btn-lg btn-block" disabled={busy}>سجّل الزيارة</button>
           </form>
           <div className="grid-3">
@@ -191,7 +223,7 @@ function Counter() {
               {found.notes && <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>📝 {found.notes}</p>}
             </div>
           )}
-          {c.nextTier && <p className="hint num">باقي {n(c.nextTier.remaining)} نقطة للوصول إلى {c.nextTier.name}.</p>}
+          {c.nextTier && <p className="hint num">باقي {leftText(c.nextTier)} للوصول إلى مستوى {c.nextTier.name}.</p>}{c.perk && <p className="hint">⭐ ميزة مستواه: {c.perk}</p>}
           <details><summary className="label" style={{ cursor: 'pointer' }}>آخر العمليات</summary>
             <ol style={{ listStyle: 'none', padding: 0, margin: '8px 0 0' }}>{found.history.map((t) => <li key={t.id} className="row num" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid #EDF2F1' }}><span>{TX_LABEL[t.type]}{t.amount_omr ? ' · ' + omr(t.amount_omr) : ''}</span><span className="hint">{ago(t.created_at)}</span></li>)}</ol>
           </details>

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import jwt from 'jsonwebtoken';
 import { config } from '../env.js';
 import { stripPng, logoPng, iconPng } from './render.js';
+import { fieldRow, headerRow, DEFAULT_FIELDS } from '../../shared/design.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, '..', 'assets', 'wallet');
@@ -23,9 +24,10 @@ export async function buildApplePass({ merchant, card, branches, baseUrl, design
   const files = {};
   for (const f of fs.readdirSync(ASSETS)) files[f] = fs.readFileSync(path.join(ASSETS, f));
   const progress = { stamps: card.stamps, required: card.stampsRequired, rewards: card.rewards, index: card.stripIndex };
-  files['strip.png'] = await stripPng(style, progress, 375);
-  files['strip@2x.png'] = await stripPng(style, progress, 750);
-  files['strip@3x.png'] = await stripPng(style, progress, 1125);
+  const logoAssetId = design ? design.logoAssetId : null;
+  files['strip.png'] = await stripPng(style, progress, 375, { logoAssetId });
+  files['strip@2x.png'] = await stripPng(style, progress, 750, { logoAssetId });
+  files['strip@3x.png'] = await stripPng(style, progress, 1125, { logoAssetId });
   if (design && design.logoAssetId) {
     for (const [n, s] of [['logo.png', 1], ['logo@2x.png', 2], ['logo@3x.png', 3]]) { const b = await logoPng(design.logoAssetId, s); if (b) files[n] = b; }
     for (const [n, s] of [['icon.png', 29], ['icon@2x.png', 58], ['icon@3x.png', 87]]) { const b = await iconPng(design.logoAssetId, s); if (b) files[n] = b; }
@@ -48,17 +50,15 @@ export async function buildApplePass({ merchant, card, branches, baseUrl, design
     wwdr: config.apple.wwdrPem, signerCert: config.apple.certPem, signerKey: config.apple.keyPem,
     signerKeyPassphrase: process.env.APPLE_PASS_KEY_PASSPHRASE || undefined
   });
-  pass.headerFields.push({ key: 'visits', label: 'الطلّات', value: card.stamps + '/' + card.stampsRequired });
-  pass.secondaryFields.push({ key: 'member', label: 'العضو', value: card.name });
-  pass.secondaryFields.push({ key: 'tier', label: 'الفئة', value: card.tierName });
-  pass.auxiliaryFields.push({ key: 'points', label: 'النقاط', value: card.points });
-  pass.auxiliaryFields.push({ key: 'reward', label: 'المكافأة', value: card.rewards > 0 ? 'جاهزة' : 'بعد ' + (card.stampsRequired - card.stamps) });
-  if (card.nextTier) pass.backFields.push({ key: 'next', label: 'الفئة التالية', value: 'باقي ' + card.nextTier.remaining + ' نقطة لـ' + card.nextTier.name });
-  pass.backFields.push({ key: 'link', label: 'بطاقتك', value: baseUrl + '/c/' + card.cardToken });
-  const BACK = [['about', 'عن المحل'], ['hours', 'ساعات العمل'], ['phone', 'الهاتف'], ['whatsapp', 'واتساب'], ['website', 'الموقع'], ['instagram', 'إنستغرام'], ['terms', 'الشروط']];
-  for (const [k, l] of BACK) if (info[k]) pass.backFields.push({ key: 'i_' + k, label: l, value: String(info[k]).slice(0, 500) });
-  const addr = branches.filter((x) => x.active && x.address).map((x) => x.name + ': ' + x.address).join('\n');
-  if (addr) pass.backFields.push({ key: 'branches', label: 'الفروع', value: addr });
+  // The shop decides what shows on the front and back of the card.
+  const fields = (design && design.fields) || DEFAULT_FIELDS;
+  const ctx = { info, custom: fields.custom, branches: branches.filter((x) => x.active), link: baseUrl + '/c/' + card.cardToken };
+  const h = headerRow(fields.header, card);
+  if (h) pass.headerFields.push({ key: 'h_' + h.id, label: h.label, value: h.value });
+  fields.front.map((f) => fieldRow(f, card, ctx)).filter(Boolean).forEach((f, k) => {
+    (k < 2 ? pass.secondaryFields : pass.auxiliaryFields).push({ key: 'f_' + f.id, label: f.label, value: String(f.value).slice(0, 60) });
+  });
+  for (const f of fields.back.map((x) => fieldRow(x, card, ctx)).filter(Boolean)) pass.backFields.push({ key: 'b_' + f.id, label: f.label, value: String(f.value).slice(0, 500) });
   pass.setBarcodes({ message: card.code, format: 'PKBarcodeFormatQR', messageEncoding: 'iso-8859-1', altText: card.code });
   const locs = branches.filter((x) => x.lat != null && x.lng != null && x.active).slice(0, 10)
     .map((x) => ({ latitude: x.lat, longitude: x.lng, relevantText: x.notify_text || ('أنت قريب من ' + merchant.name + '، طلّة؟') }));

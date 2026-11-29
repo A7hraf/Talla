@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { ErrorBox, Icon, Logo, Spinner, StampDots, useLoad, useToast } from '../../ui.jsx';
 import WalletPass, { FlipHint } from '../../components/WalletPass.jsx';
-import { n, omr, TX_LABEL, date } from '../../fmt.js';
+import { n, omr, TX_LABEL, date, leftText, countUnit } from '../../fmt.js';
 
 export default function CardPage() {
   const { token } = useParams();
@@ -12,7 +12,7 @@ export default function CardPage() {
   const [side, setSide] = useState('front');
   if (d.error) return <div className="public"><div className="wrap"><ErrorBox text={d.error} /></div></div>;
   if (!d.data) return <Spinner />;
-  const { merchant, card, history, wallet, feedbackAsk, referral, birthdayStamps, design, branches, rewardsMenu = [], coupons = [], pointsExpireInDays, challenge } = d.data;
+  const { merchant, card, history, wallet, feedbackAsk, referral, birthdayStamps, design, branches, rewardsMenu = [], coupons = [], pointsExpireInDays, challenge, levels } = d.data;
   const toWallet = (kind) => {
     if (!wallet[kind]) { toast('إضافة البطاقة إلى ' + (kind === 'apple' ? 'Apple Wallet' : 'Google Wallet') + ' ستتوفر قريباً. احفظ هذه الصفحة في الشاشة الرئيسية الآن.'); return; }
     window.location.href = '/api/public/wallet/' + kind + '/' + token;
@@ -22,7 +22,7 @@ export default function CardPage() {
     <div className="public">
       {card.rewards > 0 && <Confetti />}
       <div className="wrap">
-        <div className="center" style={{ flexDirection: 'column', gap: 8 }}><WalletPass merchant={merchant} style={card.style} design={design} card={card} width={380} side={side} branches={branches} qrSrc={'/api/public/card/' + token + '/qr.svg'} /><FlipHint side={side} onClick={() => setSide(side === 'front' ? 'back' : 'front')} /></div>
+        <div className="center" style={{ flexDirection: 'column', gap: 8 }}><WalletPass merchant={merchant} style={card.style} design={design} card={card} width={380} side={side} branches={branches} link={window.location.href} qrSrc={'/api/public/card/' + token + '/qr.svg'} /><FlipHint side={side} onClick={() => setSide(side === 'front' ? 'back' : 'front')} /></div>
         <div className="grid-2 keep2">
           <button className="btn btn-primary" onClick={() => toWallet('apple')}>أضف إلى Apple Wallet</button>
           <button className="btn btn-soft" onClick={() => toWallet('google')}>أضف إلى Google Wallet</button>
@@ -39,7 +39,7 @@ export default function CardPage() {
           <StampDots filled={card.rewards ? card.stampsRequired : card.stamps} total={card.stampsRequired} />
           <div className="row num" style={{ gap: 20, marginTop: 8, flexWrap: 'wrap' }}>
             <Stat v={n(card.points)} l={'نقطة · ' + omr(card.pointsValueOmr)} />
-            <Stat v={card.tierName} l="فئتك" />
+            <Stat v={card.tierName} l="مستواك" />
             {card.cashback > 0 && <Stat v={omr(card.cashback)} l="كاش باك" />}
           </div>
           {card.nextTier && <Progress card={card} />}
@@ -88,6 +88,8 @@ export default function CardPage() {
           <p className="row" role="note" style={{ gap: 8, justifyContent: 'center', color: 'var(--bad)' }}><Icon name="alert" size={16} />{pointsExpireInDays === 0 ? 'نقاطك تنتهي اليوم' : 'نقاطك تنتهي بعد ' + pointsExpireInDays + ' يوماً'} إن لم تزر. زيارة واحدة تجددها.</p>
         )}
 
+        {levels && levels.list.length > 1 && <Levels levels={levels} card={card} />}
+
         {referral && referral.stamps > 0 && <Invite referral={referral} merchantName={merchant.name} />}
 
         {birthdayStamps > 0 && !card.birthday && (
@@ -109,11 +111,36 @@ export default function CardPage() {
 
 const Stat = ({ v, l }) => <div><div className="display" style={{ fontWeight: 800, fontSize: 24, whiteSpace: 'nowrap' }}>{v}</div><div className="hint">{l}</div></div>;
 
+function Levels({ levels, card }) {
+  const fmt = (v) => countUnit(v, levels.unit);
+  return (
+    <section className="tile" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}><h3>المستويات</h3><span className="hint">تُحسب حسب {levels.label}</span></div>
+      <ol className="ladder">
+        {levels.list.map((t, i) => {
+          const mine = t.key === card.tier;
+          const passed = levels.list.findIndex((x) => x.key === card.tier) > i;
+          return (
+            <li key={t.key} className={mine ? 'mine' : passed ? 'passed' : ''}>
+              <span className="lv num">{passed ? '✓' : i + 1}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><b>{t.name}</b>{mine && <span className="chip chip-sun">أنت هنا</span>}<span className="hint num">{i === 0 ? 'للجميع' : 'من ' + fmt(t.min)}</span></div>
+                <div className="hint">{[t.multiplier > 1 ? 'نقاط ×' + t.multiplier : null, t.stampsRequired ? 'المكافأة كل ' + t.stampsRequired + ' أختام' : null, t.cashbackPct ? 'كاش باك ' + t.cashbackPct + '%' : null].filter(Boolean).join(' · ')}</div>
+                {t.perk && <div style={{ fontSize: 14, marginTop: 2 }}>⭐ {t.perk}</div>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 function Progress({ card }) {
-  const pct = Math.max(4, Math.min(100, Math.round((card.lifetimePoints / card.nextTier.minPoints) * 100)));
+  const pct = Math.max(4, card.nextTier.pct || 0);
   return (
     <div style={{ marginTop: 6 }}>
-      <div className="row hint num" style={{ justifyContent: 'space-between' }}><span>باقي {n(card.nextTier.remaining)} نقطة لـ {card.nextTier.name}</span><span>{pct}%</span></div>
+      <div className="row hint num" style={{ justifyContent: 'space-between' }}><span>باقي {leftText(card.nextTier)} لـ {card.nextTier.name}</span><span>{pct}%</span></div>
       <div style={{ height: 10, borderRadius: 5, background: 'rgba(255,255,255,.7)', marginTop: 6, overflow: 'hidden' }}><div style={{ width: pct + '%', height: '100%', borderRadius: 5, background: 'linear-gradient(90deg, var(--saffron), var(--teal))' }} /></div>
     </div>
   );
