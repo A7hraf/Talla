@@ -108,6 +108,10 @@ export default function Reports() {
       </div>
       {!r ? <Spinner /> : (
         <div className="bento report">
+          {r.members.total === 0 && (
+            <section className="tile tile-mint span-12"><h2>التقارير تمتلئ مع أول العملاء</h2><p style={{ marginTop: 6 }}>سجّل أول زيارة من شاشة الكاشير، أو شارك رمز الانضمام مع عملائك، وستظهر هنا الأرقام تلقائياً.</p>
+              <div className="row" style={{ marginTop: 12 }}><a className="btn btn-primary" href="/staff">افتح الكاشير</a><Link className="btn btn-ghost" to="/app/card">صمّم البطاقة</Link></div></section>
+          )}
           <GoalsCard />
 
           <section className="tile tile-butter span-5" style={{ minHeight: 230 }}>
@@ -167,7 +171,7 @@ export default function Reports() {
             <p className="hint" style={{ margin: '2px 0 12px' }}>من انضموا في كل شهر: كم منهم زار في الشهر الأول بعده، والثاني، وهكذا.</p>
             <div className="table-wrap"><table className="tbl cohort">
               <thead><tr><th>شهر الانضمام</th><th>العدد</th>{[1, 2, 3, 4, 5].map((k) => <th key={k}>بعد {k}</th>)}</tr></thead>
-              <tbody>{r.cohorts.map((c) => (
+              <tbody>{r.cohorts.length === 0 && <tr><td colSpan={7} className="muted">لا يوجد أعضاء جدد في آخر 6 أشهر.</td></tr>}{r.cohorts.map((c) => (
                 <tr key={c.cohort}><td>{monthName(c.cohort)}</td><td className="num">{c.size}</td>
                   {c.cells.map((v, i) => <td key={i} className="num">{v == null ? <span className="hint">—</span> : <span className="cell" data-tip={v + '% زاروا'} style={{ background: `rgba(14,124,123,${0.08 + (v / 100) * 0.82})`, color: v > 55 ? '#fff' : 'var(--ink)' }}>{v}%</span>}</td>)}
                 </tr>))}
@@ -216,6 +220,7 @@ export default function Reports() {
           </section>
           <section className="tile span-5">
             <h2 style={{ marginBottom: 10 }}>أفضل 10 عملاء</h2>
+            {r.top.length === 0 && <p className="muted">لا يوجد عملاء بعد.</p>}
             <ol className="top-list">{r.top.map((c, i) => <li key={c.id}><span className="lv num">{i + 1}</span><Link to={'/app/customers?open=' + c.id} style={{ flex: 1 }}>{c.name}</Link><span className="hint num">{c.visits} زيارة</span><b className="num">{omr(c.spent)}</b></li>)}</ol>
           </section>
 
