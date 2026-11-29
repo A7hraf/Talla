@@ -12,6 +12,7 @@ import { smartScore, segmentSql, SEGMENTS } from '../lib/smart.js';
 import { AUTOMATIONS, automationsFor, createApiKey, emit, afterJoin } from '../lib/automations.js';
 import crypto from 'node:crypto';
 import { report, goalsProgress } from '../lib/reports.js';
+import { canvasAssetIds } from '../../shared/canvas.js';
 import { undoTransaction, auditLog } from '../lib/undo.js';
 import { recomputeTiers, getProgram, cardView, createCustomer, adjustCustomer, recentTransactions, THEMES, COLORS } from '../lib/cards.js';
 import { dashboard, insights, askAssistant } from '../lib/analytics.js';
@@ -45,7 +46,7 @@ r.put('/merchant/info', requireOwner, ah(async (req, res) => {
 
 r.get('/assets', ah(async (req, res) => res.json({ assets: await listAssets(req.merchantId) })));
 r.post('/assets', requireOwner, ah(async (req, res) => {
-  const b = parse(z.object({ kind: z.enum(['logo', 'banner', 'stamp_bg', 'reward', 'stamp', 'story']), dataUrl: z.string().max(2400000) }), req.body);
+  const b = parse(z.object({ kind: z.enum(['logo', 'banner', 'stamp_bg', 'reward', 'stamp', 'story', 'art']), dataUrl: z.string().max(2400000) }), req.body);
   res.status(201).json({ asset: await saveAsset(req.merchantId, b.kind, b.dataUrl) });
 }));
 
@@ -83,7 +84,7 @@ r.put('/program', requireOwner, ah(async (req, res) => {
   const prev = await getProgram(req.merchantId);
   const design = b.design ? normalizeDesign(b.design) : prev.designN;
   const styleIds = (t) => [t.bannerAssetId, t.stampImageAssetId, t.stampIconAssetId, t.rewardIconAssetId, ...(t.storyAssetIds || [])];
-  const ids = [...new Set([design.logoAssetId, ...styleIds(design.base), ...Object.values(design.tiers).flatMap(styleIds)].filter(Boolean))];
+  const ids = [...new Set([design.logoAssetId, ...styleIds(design.base), ...Object.values(design.tiers).flatMap(styleIds), ...canvasAssetIds(design.canvas)].filter(Boolean))];
   if (ids.length) {
     const own = await q('SELECT id FROM assets WHERE merchant_id = $1 AND id = ANY($2::text[])', [req.merchantId, ids]);
     if (own.length !== new Set(ids).size) throw new HttpError(400, 'bad_asset', 'صورة غير موجودة');

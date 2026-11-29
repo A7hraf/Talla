@@ -10,9 +10,19 @@ import bcrypt from 'bcryptjs';
 const r = Router();
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
+import { TEMPLATES, normalizeDesign } from '../../shared/design.js';
+
 const THEME_BY_TYPE = { cafe: 'cups', carwash: 'car', bakery: 'cake', restaurant: 'burger', salon: 'garden', florist: 'garden', perfume: 'perfume', juice: 'juice', gym: 'gym', other: 'house' };
 const REWARD_BY_TYPE = { cafe: 'مشروب مجاني', carwash: 'غسلة مجانية', bakery: 'قطعة مجانية', restaurant: 'وجبة مجانية', salon: 'خدمة مجانية', florist: 'باقة صغيرة مجانية', perfume: 'عطر هدية', juice: 'عصير مجاني', gym: 'حصة مجانية', other: 'هدية مجانية' };
 export const BUSINESS_TYPES = Object.keys(THEME_BY_TYPE);
+// New shops start with a premium look that suits their trade; every level gets a richer finish.
+const STARTER = { cafe: ['banknote', 'cup'], carwash: ['platinum', 'car'], bakery: ['contour-sand', 'croissant'], restaurant: ['black-marble', 'chef'], salon: ['burgundy', 'scissors'],
+  florist: ['white-marble', 'flower'], perfume: ['royal-black', 'perfume'], juice: ['emerald', 'juice'], gym: ['onyx', 'dumbbell'], other: ['banknote', 'star'] };
+function starterDesign(type) {
+  const [tpl, icon] = STARTER[type] || STARTER.other;
+  const style = (id) => ({ ...(TEMPLATES.find((t) => t.id === id) || TEMPLATES[0]).style, stampIcon: icon });
+  return { base: style(tpl), tiers: { premium: { custom: true, ...style('platinum') }, vip: { custom: true, ...style('royal-black') } } };
+}
 
 r.post('/signup', limiter, ah(async (req, res) => {
   const b = parse(z.object({
@@ -31,8 +41,8 @@ r.post('/signup', limiter, ah(async (req, res) => {
     const mid = id();
     await c.q('INSERT INTO merchants (id, name, slug, business_type, logo_letter, phone) VALUES ($1,$2,$3,$4,$5,$6)',
       [mid, b.businessName, slug, b.businessType, b.businessName.trim()[0], b.phone ? normPhone(b.phone) : null]);
-    await c.q('INSERT INTO programs (merchant_id, theme, reward_text, tiers) VALUES ($1,$2,$3,$4)',
-      [mid, THEME_BY_TYPE[b.businessType], REWARD_BY_TYPE[b.businessType], JSON.stringify(DEFAULT_TIERS)]);
+    await c.q('INSERT INTO programs (merchant_id, theme, reward_text, tiers, design) VALUES ($1,$2,$3,$4,$5)',
+      [mid, THEME_BY_TYPE[b.businessType], REWARD_BY_TYPE[b.businessType], JSON.stringify(DEFAULT_TIERS), JSON.stringify(normalizeDesign(starterDesign(b.businessType)))]);
     await c.q('INSERT INTO branches (id, merchant_id, name) VALUES ($1,$2,$3)', [id(), mid, 'الفرع الرئيسي']);
     const uid = id();
     await c.q('INSERT INTO users (id, merchant_id, name, email, password_hash, role) VALUES ($1,$2,$3,$4,$5,$6)',

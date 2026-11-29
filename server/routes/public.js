@@ -35,7 +35,7 @@ r.get('/merchant/:slug', ah(async (req, res) => {
   const m = await one('SELECT * FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);
   if (!m) throw new HttpError(404, 'not_found', 'هذا البرنامج غير موجود');
   const p = await getProgram(m.id);
-  res.json({ merchant: publicMerchant(m, p), design: { fields: p.designN.fields, logoAssetId: p.designN.logoAssetId }, levels: levelsOf(p), style: styleFor(p.designN, 'regular'), program: { referralStamps: p.referral_stamps, birthdayStamps: p.birthday_stamps, theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
+  res.json({ merchant: publicMerchant(m, p), design: { fields: p.designN.fields, logoAssetId: p.designN.logoAssetId, canvas: p.designN.canvas }, levels: levelsOf(p), style: styleFor(p.designN, 'regular'), program: { referralStamps: p.referral_stamps, birthdayStamps: p.birthday_stamps, theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
 }));
 
 r.post('/join/:slug', joinLimiter, ah(async (req, res) => {
@@ -68,7 +68,7 @@ r.get('/card/:token', ah(async (req, res) => {
        AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.customer_id = t.customer_id AND f.created_at > t.created_at)
      ORDER BY t.created_at DESC LIMIT 1`, [c.id]) : null;
   const referrals = await one('SELECT count(*)::int AS joined, count(*) FILTER (WHERE referral_paid)::int AS paid FROM customers WHERE referred_by = $1', [c.id]);
-  res.json({ merchant: publicMerchant(m, p), design: { fields: p.designN.fields, logoAssetId: p.designN.logoAssetId }, levels: levelsOf(p), card, theme: p.theme, color: p.color, history, branches, wallet: { apple: appleReady(), google: googleReady() },
+  res.json({ merchant: publicMerchant(m, p), design: { fields: p.designN.fields, logoAssetId: p.designN.logoAssetId, canvas: p.designN.canvas }, levels: levelsOf(p), card, theme: p.theme, color: p.color, history, branches, wallet: { apple: appleReady(), google: googleReady() },
     feedbackAsk: ask ? { transactionId: ask.id, at: ask.created_at, branchName: ask.branch_name } : null,
     referral: { stamps: p.referral_stamps, link: base(req) + '/j/' + m.slug + '?ref=' + c.referral_code, joined: referrals.joined, paid: referrals.paid },
     birthdayStamps: p.birthday_stamps,

@@ -7,6 +7,7 @@ import { normalizeDesign, styleFor } from '../../../../shared/design.js';
 import DesignTab from './studio/DesignTab.jsx';
 import FieldsTab from './studio/FieldsTab.jsx';
 import LevelsTab, { METRICS } from './studio/LevelsTab.jsx';
+import LayoutEditor from './studio/LayoutEditor.jsx';
 
 const toNum = (v, d = null) => (v === '' || v == null ? d : Number(v));
 
@@ -65,6 +66,7 @@ export default function CardStudio() {
   const setCustom = (on) => { setDirty(true); setDesign((d) => ({ ...d, tiers: { ...d.tiers, [tierTab]: { ...(d.tiers[tierTab] || d.base), custom: on } } })); };
   const setD = (k, v) => { setDirty(true); setDesign((d) => ({ ...d, [k]: v })); };
   const setFields = (fields) => { setDirty(true); setDesign((d) => ({ ...d, fields })); };
+  const setCanvas = (canvas) => { setDirty(true); setDesign((d) => ({ ...d, canvas })); };
   const setInfo = (v) => { setDirty(true); setInfoState(v); };
 
   const metric = METRICS.find((m) => m[0] === p.tierMetric) || METRICS[0];
@@ -96,9 +98,14 @@ export default function CardStudio() {
         <button className="btn btn-primary btn-lg" onClick={save} disabled={saving || !dirty}>{saving ? 'جارٍ الحفظ…' : dirty ? 'احفظ التغييرات' : 'محفوظ'}</button>
       </div>
       <div className="seg studio-tabs" role="tablist" aria-label="أقسام المصمّم">
-        {[['design', 'التصميم'], ['fields', 'حقول البطاقة'], ['levels', 'المستويات'], ['rules', 'القواعد والمكافآت']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => { setTab(k); if (k === 'fields') setSide('front'); }}>{l}</button>)}
+        {[['design', 'التصميم'], ['layout', 'التخطيط الحر'], ['fields', 'حقول المحفظة'], ['levels', 'المستويات'], ['rules', 'القواعد والمكافآت']].map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => { setTab(k); if (k === 'fields') setSide('front'); }}>{l}</button>)}
       </div>
-      <div className="bento" style={{ marginTop: 14 }}>
+      {tab === 'layout' && (
+        <section className="tile" style={{ marginTop: 14 }}>
+          <LayoutEditor design={design} setCanvas={setCanvas} style={style} card={card} merchant={cardMerchant} tiers={tiers} tierTab={tierTab} setTierTab={setTierTab} />
+        </section>
+      )}
+      {tab !== 'layout' && <div className="bento" style={{ marginTop: 14 }}>
         <section className="tile span-7" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
           {tab === 'design' && <DesignTab design={design} tiers={tiers} tierTab={tierTab} setTierTab={setTierTab} editing={editing} setStyle={setStyle} setCustom={setCustom} setD={setD} merchant={merchant} />}
           {tab === 'fields' && <FieldsTab design={design} setFields={setFields} info={info} setInfo={setInfo} />}
@@ -160,7 +167,7 @@ export default function CardStudio() {
           </div>
           <button className="btn btn-soft btn-sm" style={{ alignSelf: 'stretch' }} onClick={() => { setSide('front'); setPlaying(true); }} disabled={playing}><Icon name="sparkle" size={16} />{playing ? 'القصة تعمل…' : 'شغّل البطاقة من البداية'}</button>
         </section>
-      </div>
+      </div>}
     </>
   );
 }

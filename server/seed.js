@@ -5,6 +5,8 @@ import './env.js';
 import { pool, one, q, id } from './db.js';
 import { hashPassword, pinLookup } from './auth.js';
 import { DEFAULT_TIERS } from './lib/loyalty.js';
+import { TEMPLATES } from '../shared/design.js';
+import { presetLayout } from '../shared/canvas.js';
 import { createCustomer, recordVisit, redeemReward, redeemPoints, recomputeTiers } from './lib/cards.js';
 
 const ifEmpty = process.argv.includes('--if-empty');
@@ -161,12 +163,29 @@ async function seedLevelsAndGoals(mid) {
   await q('UPDATE merchants SET goals = $1 WHERE id = $2', [JSON.stringify({ members: up(joined.n, 10), visits: up(last.visits, 50), sales: up(last.sales, 100) }), mid]);
 }
 
+/** A premium look per level and the centred luxury layout for the demo shop (once: only while it has no free layout). */
+async function seedPremiumLook(mid) {
+  const p = await one('SELECT design FROM programs WHERE merchant_id = $1', [mid]);
+  const design = p && p.design ? p.design : {};
+  if (design.canvas && Array.isArray(design.canvas.front) && design.canvas.front.length) return;
+  const tpl = (id) => ({ ...(TEMPLATES.find((t) => t.id === id) || TEMPLATES[0]).style });
+  design.base = { ...(design.base || {}), ...tpl('banknote'), stampIcon: 'cup' };
+  design.tiers = { ...(design.tiers || {}),
+    premium: { custom: true, ...tpl('platinum'), stampIcon: 'cup' },
+    gold: { custom: true, ...tpl('royal-black'), stampIcon: 'cup' },
+    vip: { custom: true, ...tpl('onyx'), stampIcon: 'crown' } };
+  const L = presetLayout('luxury', design.fields || {});
+  design.canvas = { on: true, shape: 'pass', front: L.front, back: L.back };
+  await q('UPDATE programs SET design = $1 WHERE merchant_id = $2', [JSON.stringify(design), mid]);
+}
+
 async function seedGrowth() {
   const m = await one("SELECT id FROM merchants WHERE slug = 'alwaha'");
   if (!m) return;
   await seedDesign();
   await seedFeatures(m.id);
   await seedLevelsAndGoals(m.id);
+  await seedPremiumLook(m.id);
   const has = await one('SELECT count(*)::int AS n FROM feedback WHERE merchant_id = $1', [m.id]);
   if (has.n > 0) return;
   const visits = await q(`SELECT DISTINCT ON (customer_id) id, customer_id, branch_id, staff_id, created_at FROM transactions

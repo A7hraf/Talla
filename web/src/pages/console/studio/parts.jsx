@@ -7,10 +7,10 @@ export async function uploadImage(file, kind) {
   const img = await new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
   const c = document.createElement('canvas');
   let w = img.naturalWidth, h = img.naturalHeight;
-  const png = kind === 'logo' || kind === 'stamp';
+  const png = kind === 'logo' || kind === 'stamp' || kind === 'art';
   if (png) {
-    const max = kind === 'stamp' ? 400 : 600;
-    const s = Math.min(1, max / w, (kind === 'stamp' ? 400 : 300) / h); w = Math.round(w * s); h = Math.round(h * s);
+    const max = kind === 'stamp' ? 400 : kind === 'art' ? 900 : 600;
+    const s = Math.min(1, max / w, (kind === 'stamp' ? 400 : kind === 'art' ? 900 : 300) / h); w = Math.round(w * s); h = Math.round(h * s);
     c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
   } else {
     c.width = 1125; c.height = 369; const ctx = c.getContext('2d');

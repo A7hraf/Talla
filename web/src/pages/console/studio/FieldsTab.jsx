@@ -56,7 +56,8 @@ export default function FieldsTab({ design, setFields, info, setInfo }) {
     <>
       <div>
         <h2>ماذا يظهر على البطاقة؟</h2>
-        <p className="muted" style={{ marginTop: 4 }}>أضف ما يهم عميلك واحذف ما لا يهمه. التغيير يصل لكل البطاقات، ومنها Apple Wallet.</p>
+        <p className="muted" style={{ marginTop: 4 }}>أضف ما يهم عميلك واحذف ما لا يهمه. هذه الحقول تظهر في Apple Wallet وGoogle Wallet، وفي البطاقة العادية.</p>
+        {design.canvas && design.canvas.on && <p className="hint" style={{ marginTop: 6, background: 'var(--teal-xl)', borderRadius: 12, padding: '8px 12px' }}>التخطيط الحر مفعّل: بطاقة العميل على الرابط تتبع ترتيبك في «التخطيط الحر»، والمحفظة تتبع هذه القوائم لأن Apple وGoogle تفرضان أماكن ثابتة للحقول.</p>}
       </div>
       <Field label="أعلى البطاقة (بجانب الشعار)" id="hdr"><select id="hdr" className="select" value={f.header} onChange={(e) => setFields({ ...f, header: e.target.value })}>{HEADER_FIELDS.map((h) => <option key={h} value={h}>{HEADER_NAMES[h]}</option>)}</select></Field>
       <FieldList title="وجه البطاقة" hint="حتى 4 معلومات تحت الصورة. الأول والثاني أكبر في Apple Wallet." list={f.front} max={4} catalog={FRONT_FIELDS} custom={f.custom} onChange={(front) => setFields({ ...f, front })} />

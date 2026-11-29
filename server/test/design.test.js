@@ -72,3 +72,56 @@ test('custom fields the owner adds appear on the card', () => {
   const row = fieldRow('c_wifi', {}, { custom: d.fields.custom });
   assert.equal(row.value, 'alwaha2026');
 });
+
+import { MATERIAL_KEYS, materialSvg, FINISH_KEYS, TEMPLATES as TPL } from '../../shared/design.js';
+import { cleanCanvas, cleanElement, presetLayout, LAYOUT_PRESETS, canvasAssetIds } from '../../shared/canvas.js';
+
+test('every material draws without broken numbers at card and strip sizes', () => {
+  const base = normalizeDesign({}).base;
+  for (const m of MATERIAL_KEYS) for (const [W, H] of [[1125, 369], [1000, 1500], [300, 190]]) {
+    const { defs, body } = materialSvg({ ...base, material: m, bg2: '#112233' }, W, H, { u: 'x' });
+    const all = defs + body;
+    assert.ok(!all.includes('NaN') && !all.includes('undefined'), m + ' ' + W);
+  }
+});
+
+test('premium templates are complete styles and draw with every finish', () => {
+  for (const t of TPL.filter((x) => x.group === 'premium')) {
+    const st = normalizeDesign({ base: t.style }).base;
+    assert.equal(st.material, t.style.material, t.id);
+    for (const finish of FINISH_KEYS) {
+      const svg = stripSvg({ ...st, finish }, { stamps: 3, required: 8, rewards: 0 }, { W: 600, H: 400, uid: 'q' });
+      assert.ok(!svg.includes('NaN') && !svg.includes('undefined'), t.id + ' ' + finish);
+    }
+  }
+  assert.equal(normalizeDesign({ base: { font: 'comic-sans', radius: 99, finish: 'plastic' } }).base.font, 'readex');
+  assert.equal(normalizeDesign({ base: { radius: 99 } }).base.radius, 32);
+});
+
+test('free layout: bad elements are dropped, numbers clamped, list capped', () => {
+  const c = cleanCanvas({ on: true, shape: 'hexagon', front: [
+    { type: 'field', field: 'name', x: 999, y: -500, w: 0, size: 900, color: 'javascript:alert(1)', font: 'nope' },
+    { type: 'field', field: 'password' }, { type: 'script' }, null,
+    { type: 'text', text: 'x'.repeat(1000) }, { type: 'image', assetId: '../../etc/passwd' },
+    ...Array.from({ length: 60 }, () => ({ type: 'box' }))
+  ] });
+  assert.equal(c.shape, 'pass');
+  assert.equal(c.front.length, 40);
+  const f = c.front[0];
+  assert.equal(f.x, 120); assert.equal(f.y, -20); assert.equal(f.w, 1); assert.equal(f.size, 30); assert.equal(f.color, 'fg'); assert.equal(f.font, '');
+  assert.equal(c.front[1].text.length, 240);
+  assert.equal(c.front[2].assetId, null);
+  assert.equal(cleanElement({ type: 'field', field: 'c_wifi' }, new Set(['c_wifi'])).field, 'c_wifi');
+  assert.deepEqual(canvasAssetIds({ front: [{ type: 'image', assetId: 'abcdef12' }], back: [] }), ['abcdef12']);
+});
+
+test('every ready-made layout survives cleaning and stays on the card', () => {
+  for (const k of Object.keys(LAYOUT_PRESETS)) {
+    const L = presetLayout(k, { front: ['name', 'level', 'points'], back: ['hours', 'phone'] });
+    const c = cleanCanvas({ on: true, ...L });
+    const H = L.shape === 'card' ? 63 : 150;
+    assert.equal(c.front.length, L.front.length, k);
+    for (const e of [...c.front, ...c.back]) assert.ok(e.x >= -1 && e.x + e.w <= 101 && e.y >= -1 && e.y + e.h <= H + 1, k + ' ' + e.type + ' off the card');
+    assert.ok(c.front.some((e) => e.type === 'qr') || c.back.some((e) => e.type === 'qr'), k + ' has a QR code');
+  }
+});

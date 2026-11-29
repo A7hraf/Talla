@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import { ErrorBox, Icon, Logo, Spinner, StampDots, useLoad, useToast } from '../../ui.jsx';
 import WalletPass, { FlipHint } from '../../components/WalletPass.jsx';
+import Tilt from '../../components/Tilt.jsx';
 import { n, omr, TX_LABEL, date, leftText, countUnit } from '../../fmt.js';
 
 export default function CardPage() {
@@ -22,7 +23,7 @@ export default function CardPage() {
     <div className="public">
       {card.rewards > 0 && <Confetti />}
       <div className="wrap">
-        <div className="center" style={{ flexDirection: 'column', gap: 8 }}><WalletPass merchant={merchant} style={card.style} design={design} card={card} width={380} side={side} branches={branches} link={window.location.href} qrSrc={'/api/public/card/' + token + '/qr.svg'} /><FlipHint side={side} onClick={() => setSide(side === 'front' ? 'back' : 'front')} /></div>
+        <div className="center" style={{ flexDirection: 'column', gap: 8 }}><Tilt><WalletPass merchant={merchant} style={card.style} design={design} card={card} width={380} side={side} branches={branches} link={window.location.href} qrSrc={'/api/public/card/' + token + '/qr.svg'} /></Tilt><FlipHint side={side} onClick={() => setSide(side === 'front' ? 'back' : 'front')} /></div>
         <div className="grid-2 keep2">
           <button className="btn btn-primary" onClick={() => toWallet('apple')}>أضف إلى Apple Wallet</button>
           <button className="btn btn-soft" onClick={() => toWallet('google')}>أضف إلى Google Wallet</button>

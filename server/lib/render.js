@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
-import { stripSvg, storyFolder, storySrc } from '../../shared/design.js';
+import { stripSvg, storyFolder, storySrc, MATERIALS } from '../../shared/design.js';
 import { getAsset } from './assets.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +16,17 @@ function iconData(name) {
     iconCache.set(name, fs.existsSync(f) ? 'data:image/png;base64,' + fs.readFileSync(f).toString('base64') : '');
   }
   return iconCache.get(name);
+}
+
+const matCache = new Map();
+/** Photographic material as a data URI (the strip is rendered without network access). */
+function materialData(key) {
+  if (!MATERIALS[key] || !MATERIALS[key].photo) return null;
+  if (!matCache.has(key)) {
+    const f = path.join(PUBLIC, 'materials', key + '.jpg');
+    matCache.set(key, fs.existsSync(f) ? 'data:image/jpeg;base64,' + fs.readFileSync(f).toString('base64') : null);
+  }
+  return matCache.get(key);
 }
 
 async function assetData(assetId) {
@@ -44,7 +55,7 @@ export async function stripPng(style, progress, width = 1125, { logoAssetId = nu
   const ids = [style.bannerAssetId, style.stampImageAssetId, style.stampIconAssetId, style.rewardIconAssetId, style.stampStyle === 'logo' ? logoAssetId : null].filter(Boolean);
   const data = {};
   for (const i of ids) data[i] = await assetData(i);
-  const svg = stripSvg(style, progress, { img: iconData, asset: (i) => data[i] || '', logo: style.stampStyle === 'logo' && logoAssetId ? data[logoAssetId] : null, uid: 'p' });
+  const svg = stripSvg(style, progress, { img: iconData, asset: (i) => data[i] || '', logo: style.stampStyle === 'logo' && logoAssetId ? data[logoAssetId] : null, uid: 'p', material: materialData(style.material) });
   return svgToPng(svg, width);
 }
 
