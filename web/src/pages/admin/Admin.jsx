@@ -5,6 +5,8 @@ import { ErrorBox, Field, Icon, Logo, Modal, Spinner, Switch, useLoad, useToast 
 import { n, omr, ago } from '../../fmt.js';
 import { FEATURES, FEATURE_KEYS, LIMITS, LIMIT_KEYS, AI_CAPS, AI_CAP_KEYS } from '../../../../shared/plans.js';
 import Assistant from '../../components/Assistant.jsx';
+import { CredsModal } from '../console/Team.jsx';
+import { PasswordInput } from '../Auth.jsx';
 
 const STATUS = { active: 'نشط', suspended: 'موقوف' };
 const groupsOf = () => [...new Set(FEATURE_KEYS.map((k) => FEATURES[k].group))];
@@ -49,8 +51,11 @@ function Overview() {
   const d = useLoad(() => api.get('/api/admin/overview'), []);
   if (!d.data) return <Spinner />;
   const k = d.data.kpis;
+  const ai = d.data.ai;
   return (
     <div className="admin-grid">
+      {(!ai.configured || !ai.enabled) && <div className="notice span-3" style={{ gridColumn: '1 / -1' }}><Icon name="sparkle" size={18} /><span style={{ flex: 1 }}>{!ai.configured ? 'المساعد الذكي لا يعمل بعد: لم يُحفظ مفتاح نموذج.' : 'المساعد مضبوط لكنه متوقف على المنصة.'}</span><a href="#ai" onClick={() => window.dispatchEvent(new HashChangeEvent('hashchange'))}>اضبطه الآن</a></div>}
+      {k.new_requests > 0 && <div className="notice" style={{ gridColumn: '1 / -1', background: 'var(--teal-xl)', borderColor: '#DCEBE9', color: 'var(--teal-d)' }}><Icon name="store" size={18} /><span style={{ flex: 1 }}>{k.new_requests} طلب انضمام جديد بانتظار المراجعة.</span><a href="#requests" onClick={() => window.dispatchEvent(new HashChangeEvent('hashchange'))}>راجع الطلبات</a></div>}
       <Kpi l="المحلات" v={n(k.shops)} icon="store" /><Kpi l="نشطة آخر 30 يوماً" v={n(k.active_shops)} icon="bolt" /><Kpi l="جديدة آخر 30 يوماً" v={n(k.new_shops)} icon="plus" /><Kpi l="موقوفة" v={n(k.suspended)} icon="lock" />
       <Kpi l="الأعضاء في كل المحلات" v={n(k.members)} icon="users" /><Kpi l="الموظفون" v={n(k.staff)} icon="users" /><Kpi l="زيارات 30 يوماً" v={n(k.visits)} icon="chart" /><Kpi l="مبيعات 30 يوماً" v={omr(k.sales)} icon="chart" />
       <Kpi l="رسائل المساعد هذا الشهر" v={n(k.ai_messages)} icon="sparkle" /><Kpi l="رموز (tokens) هذا الشهر" v={n(k.ai_tokens)} icon="sparkle" />
@@ -63,6 +68,7 @@ function ShopEditor({ shopId, plans, onClose, onSaved }) {
   const toast = useToast();
   const d = useLoad(() => api.get('/api/admin/shops/' + shopId), [shopId]);
   const [f, setF] = useState(null);
+  const [ownerCreds, setOwnerCreds] = useState(null);
   useEffect(() => { if (d.data) setF({ plan: d.data.shop.plan, status: d.data.shop.status, overrides: { features: {}, limits: {}, ai: { caps: {} }, ...d.data.shop.overrides } }); }, [d.data]);
   if (!d.data || !f) return <Modal title="المحل" onClose={onClose}><Spinner /></Modal>;
   const plan = plans[f.plan];
@@ -78,11 +84,16 @@ function ShopEditor({ shopId, plans, onClose, onSaved }) {
     try { await api.put('/api/admin/shops/' + shopId, { plan: f.plan, status: f.status, overrides: clean(o) }); toast('حُفظ'); onSaved(); } catch (x) { toast(x.message, 'err'); }
   };
   const u = d.data.usage, s = d.data.shop;
+  const resetOwner = async () => {
+    if (!window.confirm('إصدار كلمة مرور مؤقتة جديدة لصاحب المحل؟ تتوقف كلمته الحالية فوراً.')) return;
+    try { const r = await api.post('/api/admin/shops/' + shopId + '/reset-owner'); setOwnerCreds({ name: s.name, email: r.email, password: r.password }); } catch (x) { toast(x.message, 'err'); }
+  };
   return (
     <Modal title={s.name} onClose={onClose} width={860}>
       <div className="admin-shop">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <span className="chip">/{s.slug}</span>{d.data.owners.map((x) => <span key={x.email} className="chip ltr">{x.email}</span>)}<span className="hint">انضم {ago(s.created_at)}</span>
+          <span className="chip">/{s.slug}</span>{d.data.owners.map((x) => <span key={x.email} className="chip ltr">{x.email}</span>)}<span className="hint">انضم {ago(s.created_at)}</span><button type="button" className="btn btn-ghost btn-sm" onClick={resetOwner}><Icon name="lock" size={15} />كلمة مؤقتة للمالك</button>
+          {ownerCreds && <CredsModal c={ownerCreds} title={'كلمة مرور مؤقتة لصاحب ' + ownerCreds.name} where="/login" onClose={() => setOwnerCreds(null)} />}
         </div>
         <div className="admin-usage">
           {[['الموظفون', u.staff, limVal('staff')], ['الفروع', u.branches, limVal('branches')], ['الأعضاء', u.customers, limVal('customers')], ['رسائل المساعد هذا الشهر', u.aiMessages, ai.monthlyMessages]].map(([l, v, m]) => (
@@ -129,10 +140,17 @@ function Shops() {
   const d = useLoad(() => api.get('/api/admin/shops?q=' + encodeURIComponent(qs)), [qs]);
   const plans = useLoad(() => api.get('/api/admin/plans'), []);
   const [open, setOpen] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [creds, setCreds] = useState(null);
   if (d.error) return <ErrorBox text={d.error} />;
   return (
     <section className="tile" style={{ padding: 0 }}>
-      <div className="row" style={{ padding: 16, gap: 10 }}><input className="input" style={{ maxWidth: 320 }} placeholder="ابحث باسم المحل" value={qs} onChange={(e) => setQs(e.target.value)} aria-label="بحث" /><span className="hint">{d.data ? d.data.shops.length + ' محل' : ''}</span></div>
+      <div className="row" style={{ padding: 16, gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div className="row" style={{ gap: 10, flex: 1 }}><input className="input" style={{ maxWidth: 320 }} placeholder="ابحث باسم المحل" value={qs} onChange={(e) => setQs(e.target.value)} aria-label="بحث" /><span className="hint">{d.data ? d.data.shops.length + ' محل' : ''}</span></div>
+        <button className="btn btn-primary" onClick={() => setCreating({})}><Icon name="plus" size={18} />محل جديد</button>
+      </div>
+      {creating && plans.data && <NewShop init={creating} plans={plans.data.plans} onClose={() => setCreating(false)} onDone={(c) => { setCreating(false); d.reload(); setCreds(c); }} />}
+      {creds && <CredsModal c={creds} title={'حساب ' + creds.name + ' جاهز'} where="/login" onClose={() => setCreds(null)} />}
       {!d.data ? <Spinner /> : (
         <div className="table-wrap"><table className="tbl">
           <thead><tr><th>المحل</th><th>صاحبه</th><th>الباقة</th><th>الحالة</th><th>الأعضاء</th><th>الموظفون</th><th>نشاط 30 يوماً</th><th>المساعد</th><th /></tr></thead>
@@ -186,25 +204,36 @@ function AiSettings() {
   if (!f) return <Spinner />;
   const P = d.data.providers;
   const pick = (prov) => setF({ ...f, provider: prov, baseUrl: P[prov].baseUrl || f.baseUrl, model: P[prov].model || f.model });
-  const save = async () => {
-    try { const r = await api.put('/api/admin/ai', { enabled: f.enabled, provider: f.provider, baseUrl: f.baseUrl, model: f.model, temperature: Number(f.temperature), maxTokens: Number(f.maxTokens), ...(key ? { apiKey: key } : {}) }); setF(r.settings); setKey(''); toast('حُفظ'); } catch (x) { toast(x.message, 'err'); }
+  const body = (extra = {}) => ({ enabled: f.enabled, provider: f.provider, baseUrl: f.baseUrl, model: f.model, temperature: Number(f.temperature), maxTokens: Number(f.maxTokens), ...(key.trim() ? { apiKey: key.trim() } : {}), ...extra });
+  const save = async (quiet) => {
+    const r = await api.put('/api/admin/ai', body()); setF(r.settings); setKey(''); if (!quiet) toast('حُفظت إعدادات النموذج'); return r.settings;
   };
-  const runTest = async () => { setBusy(true); setTest(null); try { setTest(await api.post('/api/admin/ai/test')); } catch (x) { setTest({ ok: false, error: x.message }); } finally { setBusy(false); } };
+  // Testing always runs against what is on screen: save first, then call the model. A first good test switches the assistant on.
+  const saveAndTest = async () => {
+    setBusy(true); setTest(null);
+    try {
+      const cur = await save(true);
+      const t = await api.post('/api/admin/ai/test');
+      if (t.ok && !cur.enabled) { const r = await api.put('/api/admin/ai', { enabled: true }); setF(r.settings); t.enabledNow = true; }
+      setTest(t);
+    } catch (x) { setTest({ ok: false, error: x.message }); } finally { setBusy(false); }
+  };
   return (
     <div className="admin-grid">
       <section className="tile span-3" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="row" style={{ justifyContent: 'space-between' }}><h2>نموذج الذكاء الاصطناعي</h2><div className="row" style={{ gap: 8 }}><span>{f.enabled ? 'مفعّل' : 'متوقف'}</span><Switch checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="تفعيل المساعد على المنصة" /></div></div>
+        <div className="row" style={{ justifyContent: 'space-between' }}><span className="row" style={{ gap: 10 }}><h2>نموذج الذكاء الاصطناعي</h2><span className={'chip ' + (f.configured && f.enabled ? 'chip-good' : 'chip-sun')}>{!f.configured ? 'لم يُضبط بعد' : f.enabled ? 'يعمل للمحلات' : 'مضبوط ومتوقف'}</span></span><div className="row" style={{ gap: 8 }}><span>{f.enabled ? 'مفعّل' : 'متوقف'}</span><Switch checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="تفعيل المساعد على المنصة" /></div></div>
         <p className="muted">المساعد يعمل بنموذج مفتوح الأوزان (gpt-oss أو Qwen أو Llama أو غيرها) عبر أي خدمة متوافقة مع OpenAI، أو على خادمك عبر Ollama. المفتاح يُحفظ مشفّراً ولا يظهر مرة أخرى.</p>
         <div className="prov-grid">{Object.entries(P).map(([k, p]) => <button key={k} type="button" className="prov" aria-pressed={f.provider === k} onClick={() => pick(k)}><b>{p.name}</b><span className="hint ltr">{p.baseUrl || '—'}</span></button>)}</div>
         <div className="grid-2">
           <Field label="عنوان الخدمة (Base URL)" id="bu"><input id="bu" className="input ltr" value={f.baseUrl} onChange={(e) => setF({ ...f, baseUrl: e.target.value })} /></Field>
           <Field label="النموذج" id="md"><input id="md" className="input ltr" list="models" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} /><datalist id="models">{(P[f.provider].models || []).map((m) => <option key={m} value={m} />)}</datalist></Field>
-          <Field label={'مفتاح الخدمة ' + (f.hasKey ? '(محفوظ، اكتب جديداً لتغييره)' : '')} id="ky"><input id="ky" className="input ltr" type="password" autoComplete="off" placeholder={f.hasKey ? '••••••••' : 'gsk_… أو sk-or-…'} value={key} onChange={(e) => setKey(e.target.value)} /></Field>
+          <Field label={'مفتاح الخدمة ' + (f.hasKey ? '(محفوظ، اكتب جديداً لتغييره)' : '')} id="ky"><PasswordInput id="ky" autoComplete="off" required={false} placeholder={f.hasKey ? 'محفوظ ••••••••' : 'gsk_… أو sk-or-…'} value={key} onChange={(e) => setKey(e.target.value)} /></Field>
           <div className="grid-2"><Field label="الحرارة" id="tp"><input id="tp" className="input ltr num" type="number" step="0.1" min="0" max="1.5" value={f.temperature} onChange={(e) => setF({ ...f, temperature: e.target.value })} /></Field>
             <Field label="أقصى طول للرد" id="mt"><input id="mt" className="input ltr num" type="number" min="100" max="4000" value={f.maxTokens} onChange={(e) => setF({ ...f, maxTokens: e.target.value })} /></Field></div>
         </div>
-        <div className="row" style={{ gap: 8 }}><button className="btn btn-primary" onClick={save}>احفظ</button><button className="btn btn-soft" onClick={runTest} disabled={busy}>{busy ? 'يختبر…' : 'اختبر الاتصال'}</button></div>
-        {test && <div className={'ai-action ' + (test.ok ? 'done' : '')}>{test.ok ? <span>يعمل ✓ ({test.ms} ملّي ثانية) · الرد: «{test.reply}» · استدعاء الأدوات: {test.toolCalling ? 'مدعوم ✓' : 'لم يُستدعَ في الاختبار'}</span> : <span>لم ينجح: {test.error}{test.detail ? ' — ' + test.detail : ''}</span>}</div>}
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}><button className="btn btn-primary" onClick={saveAndTest} disabled={busy || (P[f.provider].needsKey && !f.hasKey && !key.trim())}>{busy ? 'يحفظ ويختبر…' : 'احفظ واختبر'}</button><button className="btn btn-soft" onClick={() => save().catch((x) => toast(x.message, 'err'))} disabled={busy}>احفظ فقط</button>
+          {P[f.provider].needsKey && !f.hasKey && !key.trim() && <span className="hint">الصق مفتاح الخدمة أولاً.</span>}</div>
+        {test && <div className={'ai-action ' + (test.ok ? 'done' : '')}>{test.ok ? <span>يعمل ✓ خلال {(test.ms / 1000).toFixed(1)} ث. الرد: «{test.reply}». تنفيذ المهام: {test.toolCalling ? 'مدعوم' : 'لم يستدعِ الأداة في الاختبار، جرّب نموذجاً آخر'}.{test.enabledNow ? ' فعّلنا المساعد على المنصة.' : ''}</span> : <span>لم ينجح: {test.error}{test.detail ? ' — ' + test.detail : ''}</span>}</div>}
       </section>
       <section className="tile span-3"><h3>الاستخدام هذا الشهر</h3>
         <div className="table-wrap"><table className="tbl"><thead><tr><th>المحل</th><th>رسائل</th><th>رموز داخلة</th><th>رموز خارجة</th></tr></thead>
@@ -225,13 +254,14 @@ function Audit() {
   );
 }
 
-const TABS = [['overview', 'نظرة عامة', 'home'], ['shops', 'المحلات', 'store'], ['plans', 'الباقات', 'layers'], ['ai', 'الذكاء الاصطناعي', 'sparkle'], ['audit', 'السجل', 'shield']];
+const TABS = [['overview', 'نظرة عامة', 'home'], ['shops', 'المحلات', 'store'], ['requests', 'طلبات الانضمام', 'plus'], ['plans', 'الباقات', 'layers'], ['ai', 'الذكاء الاصطناعي', 'sparkle'], ['audit', 'السجل', 'shield']];
 export default function Admin() {
   const nav = useNavigate();
   const me = useLoad(() => api.get('/api/admin/me'), []);
   const [tab, setTab] = useState(() => (window.location.hash || '#overview').slice(1));
   useEffect(() => { window.location.hash = tab; }, [tab]);
-  const body = useMemo(() => ({ overview: <Overview />, shops: <Shops />, plans: <Plans />, ai: <AiSettings />, audit: <Audit /> }[tab] || <Overview />), [tab]);
+  useEffect(() => { const h = () => setTab((window.location.hash || '#overview').slice(1)); window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h); }, []);
+  const body = useMemo(() => ({ overview: <Overview />, shops: <Shops />, requests: <Requests />, plans: <Plans />, ai: <AiSettings />, audit: <Audit /> }[tab] || <Overview />), [tab]);
   if (me.error) { nav('/admin/login'); return null; }
   if (!me.data) return <Spinner />;
   return (
@@ -244,5 +274,68 @@ export default function Admin() {
       <main className="admin-main">{body}</main>
       <Assistant variant="admin" />
     </div>
+  );
+}
+
+const BTYPES = [['cafe', 'مقهى'], ['restaurant', 'مطعم'], ['bakery', 'مخبز وحلويات'], ['juice', 'عصائر'], ['perfume', 'عطور وبخور'], ['salon', 'صالون'], ['florist', 'ورد وهدايا'], ['gym', 'نادي رياضي'], ['carwash', 'مغسلة سيارات'], ['other', 'نشاط آخر']];
+
+/** Only the platform admin creates shops. The owner gets a temporary password and chooses their own at first sign-in. */
+function NewShop({ init, plans, onClose, onDone }) {
+  const [f, setF] = useState({ businessName: init.business_name || '', businessType: init.business_type || 'cafe', ownerName: init.name || '', ownerEmail: init.email || '', phone: init.phone || '', plan: 'pro', slug: '', requestId: init.id || null });
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const go = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { const r = await api.post('/api/admin/shops', f); onDone({ name: f.businessName, email: f.ownerEmail, password: r.password }); } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={init.id ? 'إنشاء حساب ' + init.business_name : 'محل جديد'} onClose={onClose}>
+      <form onSubmit={go} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="grid-2">
+          <Field label="اسم المحل" id="nb"><input id="nb" className="input" required minLength={2} value={f.businessName} onChange={set('businessName')} /></Field>
+          <Field label="النشاط" id="nt"><select id="nt" className="select" value={f.businessType} onChange={set('businessType')}>{BTYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+        </div>
+        <div className="grid-2">
+          <Field label="اسم صاحب المحل" id="no"><input id="no" className="input" required minLength={2} value={f.ownerName} onChange={set('ownerName')} /></Field>
+          <Field label="بريد الدخول" id="ne"><input id="ne" className="input ltr" type="email" required value={f.ownerEmail} onChange={set('ownerEmail')} /></Field>
+        </div>
+        <div className="grid-2">
+          <Field label="هاتف المحل" id="np" hint="اختياري"><input id="np" className="input ltr" inputMode="tel" value={f.phone} onChange={set('phone')} /></Field>
+          <Field label="الباقة" id="npl"><select id="npl" className="select" value={f.plan} onChange={set('plan')}>{Object.entries(plans).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}</select></Field>
+        </div>
+        <Field label="رابط انضمام العملاء" id="nsl" hint={'talla…/j/' + (f.slug || 'alwaha') + '. بالإنجليزية، أو اتركه فارغاً'}><input id="nsl" className="input ltr" autoCapitalize="none" spellCheck="false" value={f.slug} onChange={set('slug')} placeholder="alrayan-bakery" /></Field>
+        <p className="hint">نُنشئ كلمة مرور مؤقتة تظهر لك مرة واحدة، ويُطلب من المالك تغييرها عند أول دخول.</p>
+        {err && <p className="error-text" role="alert">{err}</p>}
+        <div className="row"><button className="btn btn-primary" disabled={busy}>{busy ? 'يُنشئ…' : 'أنشئ المحل'}</button><button type="button" className="btn btn-ghost" onClick={onClose}>إلغاء</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function Requests() {
+  const toast = useToast();
+  const d = useLoad(() => api.get('/api/admin/requests'), []);
+  const plans = useLoad(() => api.get('/api/admin/plans'), []);
+  const [creating, setCreating] = useState(null);
+  const [creds, setCreds] = useState(null);
+  if (!d.data) return <Spinner />;
+  const setStatus = async (r, status) => { try { await api.put('/api/admin/requests/' + r.id, { status }); d.reload(); } catch (x) { toast(x.message, 'err'); } };
+  const ST = { new: ['جديد', 'chip-sun'], done: ['أُنشئ الحساب', 'chip-good'], rejected: ['مرفوض', ''] };
+  return (
+    <section className="tile" style={{ padding: 0 }}>
+      {d.data.requests.length === 0 ? <div className="empty"><span className="empty-ic"><Icon name="store" size={24} /></span><h3>لا طلبات بعد</h3><p className="muted">تصل هنا طلبات المحلات من صفحة «انضم إلى طلّة».</p></div> : (
+        <div className="table-wrap"><table className="tbl">
+          <thead><tr><th>المحل</th><th>صاحبه</th><th>التواصل</th><th>ملاحظة</th><th>الحالة</th><th /></tr></thead>
+          <tbody>{d.data.requests.map((r) => (
+            <tr key={r.id}><td><b style={{ fontWeight: 600 }}>{r.business_name}</b><div className="hint">{(BTYPES.find((t) => t[0] === r.business_type) || [0, ''])[1]} · {ago(r.created_at)}</div></td><td>{r.name}</td>
+              <td className="ltr"><a href={'https://wa.me/' + String(r.phone).replace(/\D/g, '')} target="_blank" rel="noopener">{r.phone}</a>{r.email && <div className="hint">{r.email}</div>}</td>
+              <td className="hint" style={{ maxWidth: 260 }}>{r.note || '—'}</td>
+              <td><span className={'chip ' + ST[r.status][1]}>{ST[r.status][0]}</span></td>
+              <td className="row" style={{ gap: 6 }}>{r.status === 'new' && <><button className="btn btn-primary btn-sm" onClick={() => setCreating(r)}>أنشئ الحساب</button><button className="btn btn-ghost btn-sm" onClick={() => setStatus(r, 'rejected')}>ارفض</button></>}</td></tr>))}
+          </tbody></table></div>
+      )}
+      {creating && plans.data && <NewShop init={creating} plans={plans.data.plans} onClose={() => setCreating(null)} onDone={(c) => { setCreating(null); d.reload(); setCreds(c); }} />}
+      {creds && <CredsModal c={creds} title={'حساب ' + creds.name + ' جاهز'} where="/login" onClose={() => setCreds(null)} />}
+    </section>
   );
 }

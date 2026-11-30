@@ -6,46 +6,40 @@ import { Field, Icon, Logo, MerchantBadge, Modal, Spinner, StampDots, useToast }
 import { n, omr, TIER_CHIP, TX_LABEL, ago, leftText } from '../../fmt.js';
 import { Strip } from '../../components/WalletPass.jsx';
 import Assistant from '../../components/Assistant.jsx';
+import { PasswordInput, ForcePasswordScreen } from '../Auth.jsx';
 
 export default function Cashier() {
   const { me } = useSession();
   if (me === undefined) return <Spinner />;
   if (!me.user) return <StaffLogin />;
+  if (me.user.mustChange) return <ForcePasswordScreen who={me.user.kind === 'staff' ? 'staff' : 'user'} />;
   return <Counter />;
 }
 
 function StaffLogin() {
   const { refresh } = useSession();
-  const [slug, setSlug] = useState(() => localStorage.getItem('talla_slug') || '');
-  const [pin, setPin] = useState('');
+  const [f, setF] = useState(() => ({ username: (() => { try { return localStorage.getItem('talla_user') || ''; } catch { return ''; } })(), password: '' }));
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const press = (d) => setPin((p) => (p.length < 6 ? p + d : p));
-  const submit = async () => {
-    setBusy(true); setErr('');
-    try { await api.post('/api/auth/staff-login', { slug: slug.trim().toLowerCase(), pin }); try { localStorage.setItem('talla_slug', slug.trim().toLowerCase()); } catch { /* private mode */ } await refresh(); } catch (x) { setErr(x.message); setPin(''); } finally { setBusy(false); }
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try {
+      await api.post('/api/auth/staff-login', { username: f.username.trim().toLowerCase(), password: f.password });
+      try { localStorage.setItem('talla_user', f.username.trim().toLowerCase()); } catch { /* private mode */ }
+      await refresh();
+    } catch (x) { setErr(x.message); setF((v) => ({ ...v, password: '' })); } finally { setBusy(false); }
   };
   return (
-    <div className="public">
-      <div className="wrap">
-        <div className="row" style={{ justifyContent: 'center', gap: 10 }}><Logo size={52} /><span className="display" style={{ fontWeight: 800, fontSize: 32 }}>طلّة</span></div>
-        <div className="tile" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <h2 style={{ textAlign: 'center' }}>دخول الكاشير</h2>
-          <Field label="رمز المحل" id="slug" hint="يجده المالك في الإعدادات"><input id="slug" className="input ltr" autoCapitalize="none" autoComplete="off" value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="alwaha" /></Field>
-          <div className="label">رقم الدخول</div>
-          <div className="center" style={{ gap: 10, direction: 'ltr' }} aria-live="polite" aria-label={'أُدخل ' + pin.length + ' أرقام'}>
-            {[0, 1, 2, 3].map((i) => <span key={i} style={{ width: 18, height: 18, borderRadius: 9, background: i < pin.length ? 'var(--teal)' : 'var(--teal-l)' }} />)}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, direction: 'ltr' }}>
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => <button key={d} className="btn btn-soft btn-lg display" style={{ fontSize: 26 }} onClick={() => press(d)}>{d}</button>)}
-            <button className="btn btn-ghost btn-lg" onClick={() => setPin('')} aria-label="مسح">مسح</button>
-            <button className="btn btn-soft btn-lg display" style={{ fontSize: 26 }} onClick={() => press('0')}>0</button>
-            <button className="btn btn-primary btn-lg" disabled={pin.length < 4 || !slug || busy} onClick={submit} aria-label="دخول"><Icon name="check" /></button>
-          </div>
-          {err && <p className="error-text" role="alert" style={{ textAlign: 'center' }}>{err}</p>}
-        </div>
-        <p className="hint" style={{ textAlign: 'center' }}>صاحب المحل؟ <Link to="/login">ادخل لوحة التحكم</Link></p>
-      </div>
+    <div className="staff-login">
+      <form className="staff-login-card" onSubmit={submit}>
+        <div className="row" style={{ gap: 10 }}><Logo size={40} /><div><b style={{ fontSize: 18 }}>شاشة الكاشير</b><div className="hint">طلّة</div></div></div>
+        <Field label="اسم المستخدم" id="su" hint="يعطيك إياه صاحب المحل"><input id="su" className="input ltr" required autoCapitalize="none" autoCorrect="off" spellCheck="false" autoComplete="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} placeholder="salem.alwaha" /></Field>
+        <Field label="كلمة المرور" id="sp"><PasswordInput id="sp" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
+        {err && <p className="error-text" role="alert">{err}</p>}
+        <button className="btn btn-primary btn-lg btn-block" disabled={busy || !f.username || !f.password}>{busy ? 'جارٍ الدخول…' : 'ابدأ الوردية'}</button>
+        <p className="hint" style={{ textAlign: 'center' }}>نسيت كلمة المرور؟ يصدر لك صاحب المحل كلمة مؤقتة من صفحة الفريق.</p>
+      </form>
+      <p className="hint">صاحب المحل؟ <Link to="/login">ادخل لوحة التحكم</Link></p>
     </div>
   );
 }

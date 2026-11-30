@@ -12,7 +12,7 @@ import { leftText } from '../../fmt.js';
 const SMART = [['churn', 'على وشك الانقطاع', 'sparkle'], ['loyal', 'الأوفياء', 'star'], ['big', 'الأعلى صرفاً', 'gift'], ['birthday', 'عيد ميلاد قريب', 'cake'], ['inactive_new', 'انضموا ولم يزوروا', 'users'], ['rewards', 'لديهم مكافأة', 'gift']];
 const RISK = { high: ['chip chip-coral', 'خطر انقطاع'], medium: ['chip chip-sun', 'متأخر'], low: ['chip chip-good', 'منتظم'], new: ['chip', 'جديد'] };
 export const riskChip = (s) => { const [c, l] = RISK[(s && s.risk) || 'new']; return <span className={c}>{l}</span>; };
-const SEGS = [['all', 'الكل', 'members', ''], ['premium', 'بريميوم وVIP', 'gift', 'tile-butter'], ['at_risk', 'معرّضون للانقطاع', 'megaphone', 'tile-blush'], ['new', 'جدد هذا الشهر', 'cards', 'tile-mint']];
+const SEGS = [['all', 'كل الأعضاء', 'users', ''], ['premium', 'بريميوم وVIP', 'crown', 'brass'], ['at_risk', 'معرّضون للانقطاع', 'alert', 'coral'], ['new', 'جدد هذا الشهر', 'plus', '']];
 
 export default function Customers() {
   const [sp, setSp] = useSearchParams();
@@ -41,11 +41,9 @@ export default function Customers() {
       </div>
       <div className="bento">
         {SEGS.map(([id, label, img, tint]) => (
-          <button key={id} onClick={() => set('segment', id)} aria-pressed={seg === id} className={'tile span-3 ' + tint}
-            style={{ textAlign: 'right', border: seg === id ? '3px solid var(--teal)' : '3px solid transparent', minHeight: 140, padding: '18px 20px', cursor: 'pointer' }}>
-            <div className="label">{label}</div>
-            <div className="big-num num" style={{ fontSize: 44, marginTop: 8 }}>{counts ? n(counts[id]) : '–'}</div>
-            <img className="tile-3d" src={'/img/' + img + '.png'} alt="" style={{ left: 12, bottom: 10, width: 84 }} />
+          <button key={id} onClick={() => set('segment', id)} aria-pressed={seg === id} className="tile span-3 seg-tile">
+            <span className="row" style={{ gap: 10 }}><span className={'stat-ic ' + tint}><Icon name={img} size={18} /></span><span className="label">{label}</span></span>
+            <span className="big-num num">{counts ? n(counts[id]) : '–'}</span>
           </button>
         ))}
       </div>
@@ -67,7 +65,7 @@ export default function Customers() {
           </div>
         </div>
         {list.error ? <ErrorBox text={list.error} onRetry={list.reload} /> : !list.data ? <Spinner /> : list.data.customers.length === 0 ? (
-          <div className="empty"><img src="/img/members.png" alt="" width="120" /><h3>{debounced ? 'لا يوجد عميل بهذا البحث' : 'لا يوجد عملاء في هذه الشريحة'}</h3><p className="muted">{debounced ? 'جرّب جزءاً من الاسم أو آخر 4 أرقام من الهاتف.' : 'شارك رابط الانضمام من الإعدادات ليبدأ العملاء بالانضمام.'}</p></div>
+          <div className="empty"><span className="empty-ic" aria-hidden="true"><Icon name="users" size={24} /></span><h3>{debounced ? 'لا يوجد عميل بهذا البحث' : 'لا يوجد عملاء في هذه الشريحة'}</h3><p className="muted">{debounced ? 'جرّب جزءاً من الاسم أو آخر 4 أرقام من الهاتف.' : 'شارك رابط الانضمام من الإعدادات ليبدأ العملاء بالانضمام.'}</p></div>
         ) : (
           <div className="table-wrap">
             <table className="tbl">

@@ -8,6 +8,7 @@ import { hashPassword, checkPassword, setSession, clearSession, requireAdmin } f
 import { getPlans, setSetting, shopEntitlements, shopUsage, forgetShop, adminAudit, checkSetupToken } from '../lib/platform.js';
 import { cleanPlan, DEFAULT_PLANS, FEATURE_KEYS, LIMIT_KEYS, AI_CAP_KEYS } from '../../shared/plans.js';
 import { aiSettings, saveAiSettings, chatCompletion, PROVIDERS } from '../lib/ai/provider.js';
+import { createShop, zNewShop, tempPassword, verifyLogin, BUSINESS_TYPES, BUSINESS_NAMES } from '../lib/accounts.js';
 
 const r = Router();
 const limiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
@@ -31,7 +32,7 @@ r.post('/setup', limiter, ah(async (req, res) => {
 r.post('/login', limiter, ah(async (req, res) => {
   const b = parse(z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(100) }), req.body);
   const a = await one('SELECT * FROM platform_admins WHERE email = $1', [b.email]);
-  if (!a || !(await checkPassword(b.password, a.password_hash))) throw new HttpError(401, 'bad_login', 'البريد أو كلمة المرور غير صحيحة');
+  await verifyLogin('platform_admins', a, b.password, 'البريد أو كلمة المرور غير صحيحة');
   await q('UPDATE platform_admins SET last_login_at = now() WHERE id = $1', [a.id]);
   setSession(res, { kind: 'admin', aid: a.id });
   res.json({ ok: true });
@@ -55,10 +56,12 @@ r.get('/overview', ah(async (req, res) => {
       (SELECT count(*)::int FROM transactions WHERE type IN ('visit','purchase') AND created_at > now() - interval '30 days') AS visits,
       (SELECT coalesce(sum(amount_omr),0)::float FROM transactions WHERE created_at > now() - interval '30 days') AS sales,
       (SELECT coalesce(sum(messages),0)::int FROM ai_usage WHERE month = to_char(now(), 'YYYY-MM')) AS ai_messages,
-      (SELECT coalesce(sum(tokens_in + tokens_out),0)::int FROM ai_usage WHERE month = to_char(now(), 'YYYY-MM')) AS ai_tokens`);
+      (SELECT coalesce(sum(tokens_in + tokens_out),0)::int FROM ai_usage WHERE month = to_char(now(), 'YYYY-MM')) AS ai_tokens,
+      (SELECT count(*)::int FROM shop_requests WHERE status = 'new') AS new_requests`);
+  const ai = await aiSettings();
   const plans = await q('SELECT plan, count(*)::int AS n FROM merchants GROUP BY plan');
   const growth = await q(`SELECT to_char(date_trunc('week', created_at), 'YYYY-MM-DD') AS week, count(*)::int AS n FROM merchants WHERE created_at > now() - interval '120 days' GROUP BY 1 ORDER BY 1`);
-  res.json({ kpis: k, plans, growth });
+  res.json({ kpis: k, plans, growth, ai: { enabled: ai.enabled, configured: ai.configured, hasKey: ai.hasKey, model: ai.model } });
 }));
 
 // ---------- shops ----------
@@ -72,6 +75,32 @@ r.get('/shops', ah(async (req, res) => {
       (SELECT messages FROM ai_usage a WHERE a.scope = m.id AND a.month = to_char(now(), 'YYYY-MM')) AS ai_messages
     FROM merchants m WHERE ($1::text IS NULL OR m.name ILIKE $1 OR m.slug ILIKE $1) ORDER BY m.created_at DESC LIMIT 300`, [like]);
   res.json({ shops: rows });
+}));
+/** Only the platform admin creates shops. The owner's temporary password is shown once, here. */
+r.post('/shops', ah(async (req, res) => {
+  const b = parse(zNewShop, req.body);
+  const plans = await getPlans();
+  if (b.plan && !plans[b.plan]) throw new HttpError(400, 'plan', 'باقة غير معروفة');
+  const out = await createShop(b);
+  await adminAudit(req.admin, 'shop_create', out.mid, { name: b.businessName, owner: b.ownerEmail, plan: b.plan || 'pro' });
+  res.status(201).json({ shop: { id: out.mid, slug: out.slug }, owner: { email: b.ownerEmail }, password: out.password });
+}));
+r.get('/meta', ah(async (req, res) => res.json({ businessTypes: BUSINESS_TYPES.map((k) => ({ key: k, name: BUSINESS_NAMES[k] })) })));
+/** The owner forgot their password: a new temporary one, and every open session of theirs ends. */
+r.post('/shops/:id/reset-owner', ah(async (req, res) => {
+  const pass = tempPassword();
+  const u = await one(`UPDATE users SET password_hash = $2, must_change = true, failed_logins = 0, locked_until = NULL, pw_version = pw_version + 1
+    WHERE id = (SELECT id FROM users WHERE merchant_id = $1 AND role = 'owner' ORDER BY created_at LIMIT 1) RETURNING email`, [req.params.id, await hashPassword(pass)]);
+  if (!u) throw new HttpError(404, 'not_found');
+  await adminAudit(req.admin, 'owner_reset', req.params.id, { email: u.email });
+  res.json({ email: u.email, password: pass });
+}));
+r.get('/requests', ah(async (req, res) => res.json({ requests: await q('SELECT * FROM shop_requests ORDER BY (status = \'new\') DESC, created_at DESC LIMIT 300') })));
+r.put('/requests/:id', ah(async (req, res) => {
+  const b = parse(z.object({ status: z.enum(['new', 'done', 'rejected']) }), req.body);
+  const row = await one('UPDATE shop_requests SET status = $2 WHERE id = $1 RETURNING *', [req.params.id, b.status]);
+  if (!row) throw new HttpError(404, 'not_found');
+  res.json({ request: row });
 }));
 r.get('/shops/:id', ah(async (req, res) => {
   const m = await one('SELECT id, name, slug, plan, status, overrides, business_type, phone, created_at FROM merchants WHERE id = $1', [req.params.id]);

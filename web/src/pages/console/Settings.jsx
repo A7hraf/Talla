@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useConsole } from './Layout.jsx';
 import { Field, Icon, MerchantBadge, Spinner, useLoad, useToast } from '../../ui.jsx';
+import { ChangePassword } from '../Auth.jsx';
 
 const COLORS = ['#FF6B5B', '#0E7C7B', '#FFB627', '#7B5BD6', '#E84393', '#2E6FB8', '#2BA84A', '#8A5A2B'];
 
@@ -36,7 +37,7 @@ export default function Settings() {
                 <a className="btn btn-soft btn-sm" href={'/api/public/join-qr/' + merchant.slug + '.svg'} download={'talla-' + merchant.slug + '-qr.svg'}><Icon name="download" size={16} />حمّل QR</a>
                 <a className="btn btn-sun btn-sm" href="/app/poster"><Icon name="download" size={16} />اطبع ملصق الكاونتر</a>
               </div>
-              <p className="hint">رمز المحل لدخول الكاشير: <b className="ltr">{merchant.slug}</b></p>
+              <p className="hint">يدخل الموظفون شاشة الكاشير بأسماء المستخدمين التي تنشئها لهم في صفحة الفريق.</p>
             </div>
           </div>
         </section>
@@ -62,6 +63,10 @@ export default function Settings() {
             <Integration ok={I.whatsapp} img="megaphone" title="واتساب للأعمال" body="يرسل رسائل العروض تلقائياً. بدونه نجهّز روابط wa.me لإرسالها بضغطة." keys="WHATSAPP_TOKEN, WHATSAPP_PHONE_ID" />
             <Integration ok={I.ai} img="chart" title="مساعد طلّة الذكي" body="مساعد بنموذج مفتوح المصدر يقرأ بيانات محلك فقط، ويعمل حسب باقتك وصلاحيات كل موظف. افتحه من زر «المساعد» أو Ctrl+J." keys="يفعّله مدير المنصة لباقتك" />
           </div>
+        </section>
+        <section className="tile span-6">
+          <div className="row" style={{ gap: 10, marginBottom: 14 }}><span className="stat-ic"><Icon name="lock" size={18} /></span><div><h2>كلمة المرور</h2><p className="hint">تغييرها يُخرج حسابك من كل الأجهزة الأخرى.</p></div></div>
+          <ChangePassword onDone={() => toast('غُيّرت كلمة المرور')} />
         </section>
         <Developers />
       </div>
@@ -125,8 +130,8 @@ GET  ${base}/me          // shop + branch ids`}</pre>
 
 function Integration({ ok, img, title, body, keys }) {
   return (
-    <div className="row" style={{ alignItems: 'flex-start', padding: 16, borderRadius: 20, background: ok ? '#E7F6EF' : 'var(--teal-xl)' }}>
-      <img src={'/img/' + img + '.png'} alt="" width="64" height="64" />
+    <div className="row" style={{ alignItems: 'flex-start', padding: 16, borderRadius: 14, border: '1px solid var(--line)', background: ok ? '#F3FAF7' : '#fff' }}>
+      <span className="stat-ic" aria-hidden="true"><Icon name={{ cards: 'card', megaphone: 'mega', chart: 'chart', gift: 'gift' }[img] || 'card'} size={19} /></span>
       <div style={{ flex: 1 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}><b>{title}</b><span className={ok ? 'chip chip-good' : 'chip chip-sun'}>{ok ? 'مربوط' : 'غير مربوط'}</span></div>
         <p style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 4 }}>{body}</p>

@@ -45,7 +45,7 @@ export default function Offers() {
         {['active', 'paused', 'ended'].map((s) => <button key={s} role="tab" aria-selected={tab === s} aria-pressed={tab === s} onClick={() => setTab(s)}>{STATUS[s][0]} <span className="num">({all.filter((c) => c.status === s).length})</span></button>)}
       </div>
       {!list.data ? <Spinner /> : rows.length === 0 ? (
-        <div className="tile empty"><img src="/img/megaphone.png" alt="" width="130" /><h3>لا توجد عروض {STATUS[tab][0] === 'نشط' ? 'نشطة' : 'هنا'}</h3><p className="muted">جرّب «نقاط مضاعفة» في أهدأ وقت عندك، أو «اشتقنا لك» للعملاء المنقطعين.</p><button className="btn btn-primary btn-sm" onClick={() => setForm({})}>أنشئ عرضاً</button></div>
+        <div className="tile empty"><span className="empty-ic" aria-hidden="true"><Icon name="mega" size={24} /></span><h3>لا توجد عروض {STATUS[tab][0] === 'نشط' ? 'نشطة' : 'هنا'}</h3><p className="muted">جرّب «نقاط مضاعفة» في أهدأ وقت عندك، أو «اشتقنا لك» للعملاء المنقطعين.</p><button className="btn btn-primary btn-sm" onClick={() => setForm({})}>أنشئ عرضاً</button></div>
       ) : (
         <div className="bento">
           {rows.map((c, i) => (

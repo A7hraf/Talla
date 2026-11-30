@@ -28,45 +28,47 @@ export default function Home() {
   return (
     <>
       <div className="bento">
-        <section className="tile tile-mint span-7" style={{ minHeight: 400, display: 'flex', flexDirection: 'column', padding: '34px 38px' }}>
-          <span className="chip" style={{ alignSelf: 'flex-start', background: '#fff' }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--good)' }} />{merchant.name}، كل الفروع</span>
-          <h1 style={{ fontSize: 52, marginTop: 20, maxWidth: 440 }}>يوم جميل يا {first}</h1>
-          <div className="row" style={{ gap: 34, marginTop: 20, position: 'relative', zIndex: 1 }}>
-            <Stat v={n(d.data.today.visits)} l="زيارة اليوم" />
-            <Stat v={n(k.newMembers)} l={'عضو جديد في ' + days + ' يوماً'} />
-            <Stat v={k.returnRate + '%'} l="يرجعون" />
+        <section className="tile span-7 home-hero">
+          <div className="row hint" style={{ gap: 8 }}><span aria-hidden="true" className="live-dot" />{merchant.name} · {new Date().toLocaleDateString('ar-OM', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+          <h1>صباح الخير يا {first}</h1>
+          <div className="home-kpis">
+            <Stat v={n(d.data.today.visits)} l="زيارة اليوم" icon="scan" />
+            <Stat v={n(k.newMembers)} l={'عضو جديد خلال ' + days + ' يوماً'} icon="users" />
+            <Stat v={k.returnRate + '%'} l="من العملاء يعودون" icon="rotate" />
           </div>
-          <div className="row" style={{ marginTop: 'auto', paddingTop: 24, flexWrap: 'wrap', position: 'relative', zIndex: 1 }}>
+          <Attention items={[
+            [k.rewardsPending, 'gift', 'مكافأة جاهزة لم تُصرف بعد', '/app/customers?segment=rewards'],
+            [d.data.rating.low, 'star', 'تقييم منخفض يحتاج ردّك', '/app/reviews'],
+            [d.data.branches.reduce((a, b) => a + (b.flagged || 0), 0), 'alert', 'ختم يدوي مشبوه', '/app/team'],
+            [live.length === 0 ? 1 : 0, 'mega', 'لا يوجد عرض يعمل الآن', '/app/offers?new=1']
+          ]} />
+          <div className="row" style={{ marginTop: 'auto', paddingTop: 22, flexWrap: 'wrap' }}>
             <a href="/staff" className="btn btn-primary btn-lg"><Icon name="scan" />افتح شاشة الكاشير</a>
-            <Link to="/app/offers?new=1" className="btn btn-soft btn-lg">عرض جديد</Link>
+            <Link to="/app/offers?new=1" className="btn btn-soft btn-lg"><Icon name="mega" size={18} />أنشئ عرضاً</Link>
           </div>
-          <img className="tile-3d" src="/img/members.png" alt="" style={{ left: 30, bottom: 26, width: 220 }} />
-          <img className="tile-3d" src="/img/mascot.png" alt="" style={{ left: 34, top: 30, width: 118, transform: 'rotate(-12deg)' }} />
         </section>
 
         <section className="tile span-5" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}><h2>بطاقتك في المحافظ</h2><span className="muted num">{n(k.members)} عضو</span></div>
-          <div className="center" style={{ flex: 1, background: 'var(--teal-xl)', borderRadius: 22, padding: 18 }}>
+          <div className="center card-stage" style={{ flex: 1 }}>
             <WalletPass {...consoleCard(merchant, program)} card={sample} width={290} />
           </div>
           <Link to="/app/card" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }}>عدّل التصميم</Link>
         </section>
 
         <GoalsCard />
-        <section className="tile tile-butter span-4" style={{ minHeight: 280 }}>
-          <h2>مكافآت استُبدلت</h2>
-          <div className="big-num num" style={{ marginTop: 16, color: 'var(--butter-ink)', fontSize: 64 }}>{n(k.rewardsRedeemed)}</div>
-          <p style={{ marginTop: 6, color: '#4A3A12', maxWidth: 200 }}>في آخر {days} يوماً. بانتظار الصرف: {n(k.rewardsPending)}.</p>
-          <p className="num" style={{ marginTop: 6, color: '#4A3A12', maxWidth: 210, fontSize: 13 }}>قيمة النقاط والكاش باك القائمة: {omr(k.liabilityOmr)}</p>
-          <img className="tile-3d" src="/img/gift.png" alt="" style={{ left: 22, bottom: 20, width: 140 }} />
+        <section className="tile span-4" style={{ minHeight: 240 }}>
+          <div className="row" style={{ gap: 10 }}><span className="stat-ic brass"><Icon name="gift" size={19} /></span><h2>مكافآت صُرفت</h2></div>
+          <div className="big-num num" style={{ marginTop: 18 }}>{n(k.rewardsRedeemed)}</div>
+          <p className="muted" style={{ marginTop: 6 }}>خلال آخر {days} يوماً. بانتظار الصرف: <b className="num">{n(k.rewardsPending)}</b></p>
+          <p className="hint num" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line)' }}>رصيد النقاط والكاش باك القائم: {omr(k.liabilityOmr)}</p>
         </section>
 
-        <section className="tile tile-blush span-4" style={{ minHeight: 280 }}>
-          <h2>{live.length ? live.length + ' عروض تعمل الآن' : 'لا عروض الآن'}</h2>
-          <div className="big-num num" style={{ marginTop: 16, color: 'var(--blush-ink)', fontSize: 64 }}>{n(live.reduce((a, c) => a + c.customers, 0))}</div>
-          <p style={{ marginTop: 6, color: '#5A231C', maxWidth: 200 }}>عميلاً استفادوا من العروض النشطة.</p>
-          <Link to="/app/offers" className="btn btn-soft btn-sm" style={{ marginTop: 16, color: 'var(--blush-ink)' }}>إدارة العروض</Link>
-          <img className="tile-3d" src="/img/megaphone.png" alt="" style={{ left: 18, bottom: 26, width: 150 }} />
+        <section className="tile span-4" style={{ minHeight: 240, display: 'flex', flexDirection: 'column' }}>
+          <div className="row" style={{ gap: 10 }}><span className="stat-ic coral"><Icon name="mega" size={19} /></span><h2>{live.length ? live.length + ' عروض تعمل الآن' : 'لا عروض تعمل الآن'}</h2></div>
+          <div className="big-num num" style={{ marginTop: 18 }}>{n(live.reduce((a, c) => a + c.customers, 0))}</div>
+          <p className="muted" style={{ marginTop: 6 }}>عميلاً استفادوا من العروض النشطة.</p>
+          <Link to="/app/offers" className="btn btn-soft btn-sm" style={{ marginTop: 'auto', alignSelf: 'flex-start' }}>إدارة العروض</Link>
         </section>
 
         <section className="tile span-4" style={{ display: 'flex', flexDirection: 'column', minHeight: 280 }}>
@@ -108,11 +110,10 @@ export default function Home() {
           <div className="row num" style={{ gap: 10 }}><b className="display" style={{ fontSize: 44, lineHeight: 1 }}>{d.data.rating.n ? d.data.rating.avg.toFixed(1) : '—'}</b><div><Stars value={d.data.rating.avg} size={18} /><div className="hint">{n(d.data.rating.n)} تقييم · {d.data.rating.low} منخفض</div></div></div>
           {d.data.rating.recent.map((f, x) => <div key={x} className="quote"><p>«{f.comment}»</p><span className="hint">{f.customer}{f.branch ? ' · ' + f.branch : ''} · {f.rating}/5</span></div>)}
         </section>
-        <section className="tile tile-mint span-3" style={{ minHeight: 250 }}>
-          <h2 style={{ maxWidth: 160 }}>أصدقاء دعاهم عملاؤك</h2>
-          <div className="big-num num" style={{ marginTop: 12, fontSize: 56, color: 'var(--teal-d)' }}>{n(d.data.referrals.joined)}</div>
-          <p className="num" style={{ color: 'var(--ink-2)', maxWidth: 170 }}>انضموا في آخر {days} يوماً، و{n(d.data.referrals.converted)} منهم زاروا.</p>
-          <img className="tile-3d" src="/img/members.png" alt="" style={{ left: 12, bottom: 14, width: 96 }} />
+        <section className="tile span-3" style={{ minHeight: 240 }}>
+          <div className="row" style={{ gap: 10 }}><span className="stat-ic"><Icon name="users" size={19} /></span><h2>دعوات العملاء</h2></div>
+          <div className="big-num num" style={{ marginTop: 18 }}>{n(d.data.referrals.joined)}</div>
+          <p className="muted num">صديقاً انضموا خلال {days} يوماً، و{n(d.data.referrals.converted)} منهم زاروا.</p>
         </section>
         <section className="tile span-12" style={{ order: 1 }}><h2 style={{ marginBottom: 12 }}>متى يأتي عملاؤك</h2><Heat heat={d.data.heat} /></section>
 
@@ -134,8 +135,8 @@ export default function Home() {
   );
 }
 
-function Stat({ v, l }) {
-  return <div><div className="display num" style={{ fontWeight: 800, fontSize: 42, lineHeight: 1, color: 'var(--teal-d)' }}>{v}</div><div style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 4 }}>{l}</div></div>;
+function Stat({ v, l, icon }) {
+  return <div className="home-kpi"><span className="hint row" style={{ gap: 6 }}>{icon && <Icon name={icon} size={15} />}{l}</span><b className="num">{v}</b></div>;
 }
 
 function Bars({ series }) {
@@ -229,5 +230,18 @@ function Assistant() {
       </div>
       {ans && <div style={{ background: 'var(--teal-xl)', borderRadius: 16, padding: 14, whiteSpace: 'pre-wrap', fontSize: 14 }}>{ans.answer}{!ans.ai && <div className="hint" style={{ marginTop: 6 }}>إجابة من القواعد الذكية. المساعد الذكي الكامل يفعّله مدير المنصة لباقتك.</div>}</div>}
     </form>
+  );
+}
+
+/** What needs the owner today, each line one tap from fixing it. */
+function Attention({ items }) {
+  const todo = items.filter(([c]) => c > 0);
+  if (!todo.length) return <p className="attn-clear"><Icon name="check" size={16} />لا شيء ينتظرك الآن.</p>;
+  return (
+    <ul className="attn">
+      {todo.map(([c, ic, l, to]) => (
+        <li key={l}><Link to={to}><span className="stat-ic" style={{ width: 30, height: 30 }}><Icon name={ic} size={15} /></span><span style={{ flex: 1 }}>{ic === 'mega' ? l : <><b className="num">{n(c)}</b> {l}</>}</span><Icon name="chevron" size={16} /></Link></li>
+      ))}
+    </ul>
   );
 }

@@ -47,6 +47,14 @@ export const requireActiveShop = async (req, res, next) => {
   try {
     const e = await shopEntitlements(req.merchantId);
     if (e.status === 'suspended') return res.status(403).json({ error: 'suspended', message: 'حساب المحل موقوف مؤقتاً. تواصل مع إدارة طلّة.' });
+    // a password change or reset signs every other session of that account out; a temporary password must be replaced first
+    const s = req.session;
+    if (s && (s.kind === 'user' || s.kind === 'staff')) {
+      const a = s.kind === 'user' ? await one('SELECT pw_version, must_change FROM users WHERE id = $1 AND merchant_id = $2', [s.uid, s.mid])
+        : await one('SELECT pw_version, must_change, active FROM staff WHERE id = $1 AND merchant_id = $2', [s.sid, s.mid]);
+      if (!a || (s.pwv ?? 0) !== a.pw_version || a.active === false) return res.status(401).json({ error: 'unauthorized', message: 'انتهت الجلسة. سجّل الدخول من جديد.' });
+      if (a.must_change) return res.status(403).json({ error: 'must_change', message: 'غيّر كلمة المرور المؤقتة أولاً.' });
+    }
     req.ent = e; next();
   } catch (x) { next(x); }
 };

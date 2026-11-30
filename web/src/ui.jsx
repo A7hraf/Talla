@@ -137,7 +137,7 @@ export function useLoad(fn, deps = []) {
 export function ErrorBox({ text, onRetry }) {
   return (
     <div className="tile empty">
-      <img src="/img/megaphone.png" alt="" width="110" height="110" />
+      <span className="empty-ic" aria-hidden="true"><Icon name="alert" size={24} /></span>
       <h3>تعذّر التحميل</h3>
       <p className="muted">{text}</p>
       {onRetry && <button className="btn btn-soft btn-sm" onClick={onRetry}>حاول مرة أخرى</button>}

@@ -1,136 +1,92 @@
-import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useSession } from '../App.jsx';
 import { Icon, Logo, Wordmark } from '../ui.jsx';
-import WalletPass, { stripSrc } from '../components/WalletPass.jsx';
-import { THEMES } from '../themes.js';
+import { Strip } from '../components/WalletPass.jsx';
+import { ShowcasePass } from './Auth.jsx';
+import { TEMPLATES } from '../../../shared/design.js';
 
-const DEMO_SHOPS = {
-  house: ['بيت القهوة', 'ب', '#FF6B5B'], cups: ['كرك الحارة', 'ك', '#0E7C7B'], burger: ['برجر الشاطئ', 'ب', '#FF6B5B'],
-  juice: ['عصائر الريّان', 'ع', '#3E9B5A'], cake: ['حلويات نزوى', 'ح', '#E0533F'], perfume: ['عطور اللبان', 'ع', '#B9822A'],
-  garden: ['صالون الورد', 'ص', '#E45D7E'], gym: ['نادي القمّة', 'ن', '#2E6FB8'], car: ['لمعة لغسيل السيارات', 'ل', '#2E6FB8']
-};
-
-/** The hero card plays a theme's story, then moves to the next one. */
-function LiveCard() {
-  const [t, setT] = useState(0);
-  const [step, setStep] = useState(3);
-  useEffect(() => {
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    const id = setInterval(() => {
-      setStep((s) => {
-        if (s >= 10) { setT((x) => (x + 1) % THEMES.length); return 2; }
-        return s + 1;
-      });
-    }, 700);
-    return () => clearInterval(id);
-  }, []);
-  const theme = THEMES[t];
-  const [name, letter, color] = DEMO_SHOPS[theme.id];
-  const card = { name: 'مريم الحارثي', code: 'M7Q2KD', stamps: step >= 10 ? 0 : step, stampsRequired: 10, rewards: step >= 10 ? 1 : 0, stripIndex: step, points: 180 + step * 35, tierName: step > 7 ? 'بريميوم' : 'عادي' };
-  return (
-    <div className="hero-card">
-      <WalletPass merchant={{ name, logoLetter: letter, logoColor: color }} theme={theme.id} color="teal" card={card} width={330} />
-      <div className="hero-caption" aria-live="polite"><b>{theme.name}</b> · {theme.for}</div>
-    </div>
-  );
-}
+const GALLERY = [
+  ['black-leather', 'مقهى', 'cup'], ['desert-night', 'حلويات', 'moon'], ['platinum', 'مغسلة سيارات', 'car'], ['sadu', 'مطعم شعبي', 'dallah'],
+  ['mashrabiya', 'عطور وبخور', 'incense'], ['oman-sea', 'مأكولات بحرية', 'fish'], ['saddle', 'صالون رجالي', 'scissors'], ['palm-shade', 'تمور', 'dates']
+];
 
 export default function Landing() {
   const { me } = useSession();
   if (me && me.user) return <Navigate to={me.user.kind === 'user' ? '/app' : '/staff'} replace />;
   return (
-    <div className="landing">
-      <header className="row" style={{ justifyContent: 'space-between', padding: '6px 4px' }}>
-        <div className="row" style={{ gap: 10 }}><Logo size={44} /><Wordmark size={32} /></div>
-        <nav className="row" aria-label="روابط">
-          <a href="#stories" className="btn btn-ghost btn-sm hide-sm">البطاقات</a>
-          <a href="#how" className="btn btn-ghost btn-sm hide-sm">كيف تعمل</a>
-          <Link to="/staff" className="btn btn-ghost btn-sm">الكاشير</Link>
-          <Link to="/login" className="btn btn-soft btn-sm">تسجيل الدخول</Link>
-        </nav>
-      </header>
-
-      <section className="tile tile-mint hero">
-        <div className="hero-text">
-          <span className="chip chip-sun" style={{ alignSelf: 'flex-start' }}><Icon name="sparkle" size={14} />صُنع لمحلات عُمان</span>
-          <h1>كل زيارة <span className="hl">طلّة</span></h1>
-          <p>بطاقة ولاء في جوال عميلك تحكي قصة. كل زيارة تقدّمها خطوة، وآخر خطوة هدية. أختام ونقاط وفئات وعروض، بدون تطبيق وبدون بطاقات ورق.</p>
-          <div className="row" style={{ flexWrap: 'wrap', marginTop: 8 }}>
-            <Link to="/signup" className="btn btn-primary btn-lg">ابدأ مجاناً</Link>
-            <Link to="/j/alwaha" className="btn btn-soft btn-lg">جرّب كعميل</Link>
+    <div className="lp">
+      <section className="lp-hero">
+        <header className="lp-nav">
+          <Link to="/" className="row" style={{ gap: 10, textDecoration: 'none', color: '#fff' }} aria-label="طلّة"><Logo size={38} /><Wordmark size={26} color="#fff" /></Link>
+          <nav className="row" aria-label="روابط" style={{ gap: 4 }}>
+            <a href="#designs" className="lp-link hide-sm">التصاميم</a>
+            <a href="#how" className="lp-link hide-sm">كيف تعمل</a>
+            <Link to="/staff" className="lp-link">الكاشير</Link>
+            <Link to="/login" className="lp-link">دخول</Link>
+            <Link to="/join-request" className="btn btn-sm lp-cta">اطلب الانضمام</Link>
+          </nav>
+        </header>
+        <div className="lp-hero-body">
+          <div className="lp-hero-text">
+            <h1>بطاقة ولاء<br />تليق بمحلك</h1>
+            <p>بطاقة أختام ونقاط في Apple Wallet وGoogle Wallet، بتصميم معدني وجلدي ونقوش عُمانية. عميلك يضيفها بمسح رمز، والكاشير يختمها من أي جوال.</p>
+            <div className="row" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+              <Link to="/join-request" className="btn btn-lg lp-cta">اطلب الانضمام</Link>
+              <Link to="/j/alwaha" className="btn btn-lg lp-ghost">جرّبها كعميل</Link>
+            </div>
           </div>
-          <div className="row hint" style={{ gap: 18, marginTop: 10, flexWrap: 'wrap' }}>
-            <span className="row" style={{ gap: 6 }}><Icon name="check" size={16} />جاهز في 5 دقائق</span>
-            <span className="row" style={{ gap: 6 }}><Icon name="check" size={16} />Apple وGoogle Wallet</span>
-            <span className="row" style={{ gap: 6 }}><Icon name="check" size={16} />عربي بالكامل</span>
+          <div className="lp-fan" aria-hidden="true">
+            <ShowcasePass tpl="desert-night" shop="حلويات نزوى" letter="ح" member="سالم العامري" level="فضي" stamps={4} width={300} className="fan-1" />
+            <ShowcasePass tpl="platinum" shop="لمعة للسيارات" letter="ل" member="خالد البلوشي" level="بلاتيني" stamps={9} width={300} className="fan-2" />
+            <ShowcasePass tpl="black-leather" shop="مقهى الواحة" letter="و" member="مريم الحارثي" level="ذهبي" stamps={7} width={320} className="fan-3" />
           </div>
         </div>
-        <LiveCard />
       </section>
 
-      <section id="stories" className="section">
-        <div className="section-head"><h2>9 قصص لبطاقتك</h2><p className="muted">اختر القصة التي تشبه محلك. كل صورة رُسمت بالأبعاد الثلاثية، و10 خطوات حتى الهدية.</p></div>
-        <div className="story-grid">
-          {THEMES.map((t) => (
-            <figure key={t.id} className="story">
-              <div className="story-pics">
-                <img src={stripSrc(t.id, 'teal', 3)} alt="" loading="lazy" />
-                <img src={stripSrc(t.id, 'teal', 10)} alt={t.name + ': المكافأة'} loading="lazy" className="reward" />
-              </div>
-              <figcaption><b>{t.name}</b><span className="hint">{t.for}</span><span className="muted" style={{ fontSize: 14 }}>{t.story}</span></figcaption>
-            </figure>
-          ))}
+      <section id="designs" className="lp-section">
+        <div className="lp-head"><h2>تصاميم تُرى من أول نظرة</h2><p className="muted">أختام معدنية مصقولة، وخلفيات جلد وتيتانيوم ونقوش السدو والمشربية. اختر قالباً وغيّر ألوانه وخطه وشعارك، أو صمّم البطاقة بالسحب والإفلات.</p></div>
+        <div className="lp-gallery">
+          {GALLERY.map(([id, use]) => {
+            const t = TEMPLATES.find((x) => x.id === id);
+            if (!t) return null;
+            return (
+              <figure key={id} className="lp-tpl">
+                <Strip style={t.style} card={{ stamps: 6, stampsRequired: 10, rewards: 0 }} radius={12} />
+                <figcaption><b>{t.name}</b><span className="hint">{use}</span></figcaption>
+              </figure>
+            );
+          })}
         </div>
       </section>
 
-      <section id="how" className="section">
-        <div className="section-head"><h2>كيف تعمل</h2></div>
-        <div className="bento">
-          <Step n="1" tint="tile-butter" title="اطبع رمز الانضمام" text="ضعه على الكاونتر. العميل يمسحه، يكتب اسمه ورقمه، ويحصل على بطاقته فوراً." />
-          <Step n="2" tint="tile-blush" title="الكاشير يمسح البطاقة" text="من أي جوال. ختم ونقاط على الفاتورة، وكاش باك وعروض الوقت تُحسب وحدها." />
-          <Step n="3" tint="" title="العميل يعود" text="القصة تتقدّم، الفئة ترتفع، وهدية عيد ميلاده ودعوة أصدقائه تعمل تلقائياً." />
-        </div>
+      <section id="how" className="lp-section">
+        <div className="lp-head"><h2>كيف تعمل</h2></div>
+        <ol className="lp-steps">
+          <li><span className="lp-step-n num">1</span><h3>العميل يمسح رمز الانضمام</h3><p className="muted">على الكاونتر. يكتب اسمه ورقمه، وتصل البطاقة إلى محفظة جواله خلال ثوانٍ، بدون تطبيق.</p></li>
+          <li><span className="lp-step-n num">2</span><h3>الكاشير يختم من أي جوال</h3><p className="muted">بحساب خاص لكل موظف. الختم والنقاط والكاش باك تُحسب مع الفاتورة، وكل عملية مسجّلة باسمه.</p></li>
+          <li><span className="lp-step-n num">3</span><h3>العميل يعود</h3><p className="muted">تتحدّث البطاقة في المحفظة فوراً، ترتفع فئته، وتصله هدية الميلاد ورسائل «اشتقنا لك» تلقائياً.</p></li>
+        </ol>
       </section>
 
-      <section className="section">
-        <div className="section-head"><h2>كل ما يحتاجه محلك</h2></div>
-        <div className="bento">
-          <Feature tint="tile-butter" img="gift" title="أختام ونقاط وكاش باك" text="10 أختام = هدية، و1 ريال = 10 نقاط، واستبدال كامل أو جزئي." />
-          <Feature tint="tile-blush" img="megaphone" title="عروض تعمل وحدها" text="نقاط مضاعفة في الساعات الهادئة، ورسائل «اشتقنا لك» عبر واتساب." />
-          <Feature tint="tile-mint" img="members" title="ادعُ صديقاً" text="كل عميل يدعو أصدقاءه برابط، والهدية بعد أول زيارة حقيقية." />
-          <Feature tint="" img="chart" title="تقييم بعد كل زيارة" text="نجوم وتعليقات من البطاقة مباشرة، وتنبيه فوري عند تقييم منخفض." />
-          <Feature tint="" img="store" title="فروع وفريق" text="كل كاشير برقم دخول، وتنبيه عند الأختام المشبوهة، وتنبيه قرب الفرع." />
-          <Feature tint="tile-butter" img="cards" title="مساعد ذكي" text="يقرأ أرقامك ويقترح العرض المناسب، ويجيب عن أسئلتك بالعربي." />
-        </div>
+      <section className="lp-section">
+        <div className="lp-head"><h2>ما يحصل عليه محلك</h2></div>
+        <ul className="lp-features">
+          {[
+            ['gift', 'أختام ونقاط وكاش باك', '10 أختام بهدية، ونقاط على كل ريال، واستبدال كامل أو جزئي.'],
+            ['crown', 'فئات للعملاء الأوفياء', 'فضي وذهبي وبلاتيني، لكل فئة تصميم بطاقة ومزايا خاصة.'],
+            ['mega', 'عروض تعمل وحدها', 'نقاط مضاعفة في الساعات الهادئة، وتذكير العملاء المنقطعين عبر واتساب.'],
+            ['star', 'تقييم بعد كل زيارة', 'نجوم وتعليقات من البطاقة، وتنبيه فوري عند تقييم منخفض.'],
+            ['shield', 'فريق بصلاحيات محددة', 'لكل موظف حساب وكلمة مرور، وتختار ما يراه وما يفعله، مع تنبيه للأختام المشبوهة.'],
+            ['sparkle', 'مساعد ذكي بالعربي', 'اسأله عن أرقامك واطلب منه تسجيل زيارة أو إنشاء كوبون، ويطلب تأكيدك قبل التنفيذ.']
+          ].map(([ic, t, d]) => <li key={t}><span className="stat-ic"><Icon name={ic} size={19} /></span><div><h3>{t}</h3><p className="muted">{d}</p></div></li>)}
+        </ul>
       </section>
 
-      <section className="tile tile-mint cta">
-        <h2>جاهز لأول طلّة؟</h2>
-        <p className="muted" style={{ color: 'var(--ink-2)' }}>سجّل محلك، اختر قصة البطاقة، واطبع رمز الانضمام اليوم.</p>
-        <Link to="/signup" className="btn btn-primary btn-lg">ابدأ مجاناً</Link>
+      <section className="lp-end">
+        <div><h2>محلك جاهز لبطاقته؟</h2><p>أرسل بيانات محلك، ويجهّز فريق طلّة الحساب والبطاقة الأولى معك.</p></div>
+        <Link to="/join-request" className="btn btn-lg lp-cta">اطلب الانضمام</Link>
       </section>
-      <footer className="row hint" style={{ justifyContent: 'center', gap: 8, padding: 10 }}><Logo size={22} />طلّة · بطاقات ولاء لمحلات عُمان</footer>
-    </div>
-  );
-}
-
-function Step({ n, tint, title, text }) {
-  return (
-    <div className={'tile span-4 ' + tint} style={{ minHeight: 190 }}>
-      <span className="step-n display num">{n}</span>
-      <h3 style={{ marginTop: 12 }}>{title}</h3>
-      <p style={{ marginTop: 6, color: 'var(--ink-2)' }}>{text}</p>
-    </div>
-  );
-}
-
-function Feature({ tint, img, title, text }) {
-  return (
-    <div className={'tile span-4 ' + tint} style={{ minHeight: 220 }}>
-      <h3 style={{ maxWidth: 220 }}>{title}</h3>
-      <p style={{ marginTop: 8, maxWidth: 220, color: 'var(--ink-2)' }}>{text}</p>
-      <img className="tile-3d" src={'/img/' + img + '.png'} alt="" style={{ left: 16, bottom: 12, width: 112 }} />
+      <footer className="row hint" style={{ justifyContent: 'center', gap: 8, padding: '18px 10px 28px' }}><Logo size={20} />طلّة، بطاقات ولاء لمحلات عُمان</footer>
     </div>
   );
 }

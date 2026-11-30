@@ -1,10 +1,10 @@
 // Business owner / manager console API. Every query is scoped by req.merchantId.
 import { Router } from 'express';
 import { z } from 'zod';
-import bcrypt from 'bcryptjs';
 import { q, one, id } from '../db.js';
 import { ah, parse, HttpError, normPhone } from '../lib/util.js';
-import { requireUser, requireOwner, pinLookup } from '../auth.js';
+import { requireUser, requireOwner, hashPassword } from '../auth.js';
+import { zUsername, zPassword, tempPassword } from '../lib/accounts.js';
 import { saveAsset, listAssets } from '../lib/assets.js';
 import { normalizeDesign } from '../../shared/design.js';
 import { listRewards, issueCoupons, REWARD_ICONS, activeCoupons } from '../lib/extras.js';
@@ -291,19 +291,11 @@ r.put('/branches/:id', requireOwner, ah(async (req, res) => {
 }));
 
 // ---------- staff ----------
-const zStaff = z.object({ name: z.string().trim().min(2).max(60), phone: z.string().optional().nullable(), role: z.enum(['cashier', 'manager']), branchId: z.string().nullable().optional(), active: z.boolean().default(true),
+const zStaff = z.object({ username: zUsername.optional(), password: zPassword.optional(), name: z.string().trim().min(2).max(60), phone: z.string().optional().nullable(), role: z.enum(['cashier', 'manager']), branchId: z.string().nullable().optional(), active: z.boolean().default(true),
   permissions: z.record(z.enum(STAFF_PERM_KEYS), z.boolean()).nullable().optional() });
 
-async function uniquePin(merchantId) {
-  for (let i = 0; i < 20; i++) {
-    const pin = String(Math.floor(1000 + Math.random() * 9000));
-    if (!(await one('SELECT 1 FROM staff WHERE merchant_id=$1 AND pin_lookup=$2', [merchantId, pinLookup(merchantId, pin)]))) return pin;
-  }
-  throw new HttpError(500, 'pin_space');
-}
-
 r.get('/staff', ah(async (req, res) => {
-  const rows = await q(`SELECT s.id, s.name, s.phone, s.role, s.branch_id, s.active, s.last_seen_at, s.permissions, b.name AS branch,
+  const rows = await q(`SELECT s.id, s.name, s.username, s.locked_until, s.phone, s.role, s.branch_id, s.active, s.last_seen_at, s.permissions, b.name AS branch,
       (SELECT count(*)::int FROM transactions t WHERE t.staff_id = s.id AND (t.created_at AT TIME ZONE 'Asia/Muscat')::date = (now() AT TIME ZONE 'Asia/Muscat')::date) AS today,
       (SELECT count(*)::int FROM transactions t WHERE t.staff_id = s.id AND t.flagged AND t.created_at > now() - interval '7 days') AS flagged
     FROM staff s LEFT JOIN branches b ON b.id = s.branch_id WHERE s.merchant_id = $1 ORDER BY s.created_at`, [req.merchantId]);
@@ -312,26 +304,37 @@ r.get('/staff', ah(async (req, res) => {
 }));
 r.post('/staff', requireOwner, ah(async (req, res) => {
   const b = parse(zStaff, req.body);
+  if (!b.username) throw new HttpError(400, 'username', 'اختر اسم مستخدم للموظف');
   if (b.active) await checkLimit(req.merchantId, 'staff', (await one('SELECT count(*)::int AS n FROM staff WHERE merchant_id = $1 AND active', [req.merchantId])).n);
-  const pin = await uniquePin(req.merchantId);
-  const row = await one('INSERT INTO staff (id, merchant_id, branch_id, name, phone, role, pin_hash, pin_lookup, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, name, role, branch_id, active',
-    [id(), req.merchantId, b.branchId || null, b.name, b.phone ? normPhone(b.phone) : null, b.role, await bcrypt.hash(pin, 10), pinLookup(req.merchantId, pin), b.active]);
-  res.status(201).json({ staff: row, pin });
+  if (await one('SELECT 1 FROM staff WHERE lower(username) = $1', [b.username])) throw new HttpError(409, 'username_taken', 'اسم المستخدم مستخدم. جرّب اسماً آخر مثل ' + b.username + '.' + (await one('SELECT slug FROM merchants WHERE id=$1', [req.merchantId])).slug.split('-')[0]);
+  const pass = b.password || tempPassword();
+  // the employee replaces this password with their own at first sign-in
+  const row = await one('INSERT INTO staff (id, merchant_id, branch_id, name, phone, role, username, password_hash, must_change, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9) RETURNING id, name, username, role, branch_id, active',
+    [id(), req.merchantId, b.branchId || null, b.name, b.phone ? normPhone(b.phone) : null, b.role, b.username, await hashPassword(pass), b.active]);
+  res.status(201).json({ staff: row, password: pass });
 }));
 r.put('/staff/:id', requireOwner, ah(async (req, res) => {
   const b = parse(zStaff, req.body);
-  const cur = await one('SELECT active FROM staff WHERE id = $1 AND merchant_id = $2', [req.params.id, req.merchantId]);
-  if (cur && !cur.active && b.active) await checkLimit(req.merchantId, 'staff', (await one('SELECT count(*)::int AS n FROM staff WHERE merchant_id = $1 AND active', [req.merchantId])).n);
-  const row = await one('UPDATE staff SET name=$1, phone=$2, role=$3, branch_id=$4, active=$5, permissions = CASE WHEN $8::boolean THEN $9::jsonb ELSE permissions END WHERE id=$6 AND merchant_id=$7 RETURNING id, name, role, branch_id, active, permissions',
-    [b.name, b.phone ? normPhone(b.phone) : null, b.role, b.branchId || null, b.active, req.params.id, req.merchantId, b.permissions !== undefined, b.permissions ? JSON.stringify(b.permissions) : null]);
-  if (!row) throw new HttpError(404, 'not_found');
+  const cur = await one('SELECT active, username FROM staff WHERE id = $1 AND merchant_id = $2', [req.params.id, req.merchantId]);
+  if (!cur) throw new HttpError(404, 'not_found');
+  if (!cur.active && b.active) await checkLimit(req.merchantId, 'staff', (await one('SELECT count(*)::int AS n FROM staff WHERE merchant_id = $1 AND active', [req.merchantId])).n);
+  const uname = b.username || cur.username;
+  if (b.username && b.username !== cur.username && await one('SELECT 1 FROM staff WHERE lower(username) = $1 AND id <> $2', [b.username, req.params.id])) throw new HttpError(409, 'username_taken', 'اسم المستخدم مستخدم. جرّب اسماً آخر.');
+  // turning an account off or renaming its login signs the employee out everywhere
+  const bump = (cur.active && !b.active) || uname !== cur.username;
+  const row = await one(`UPDATE staff SET name=$1, phone=$2, role=$3, branch_id=$4, active=$5, permissions = CASE WHEN $8::boolean THEN $9::jsonb ELSE permissions END,
+      username=$10, pw_version = pw_version + $11 WHERE id=$6 AND merchant_id=$7 RETURNING id, name, username, role, branch_id, active, permissions`,
+    [b.name, b.phone ? normPhone(b.phone) : null, b.role, b.branchId || null, b.active, req.params.id, req.merchantId, b.permissions !== undefined, b.permissions ? JSON.stringify(b.permissions) : null, uname, bump ? 1 : 0]);
   res.json({ staff: row });
 }));
-r.post('/staff/:id/reset-pin', requireOwner, ah(async (req, res) => {
-  const pin = await uniquePin(req.merchantId);
-  const row = await one('UPDATE staff SET pin_hash=$1, pin_lookup=$2 WHERE id=$3 AND merchant_id=$4 RETURNING id, name', [await bcrypt.hash(pin, 10), pinLookup(req.merchantId, pin), req.params.id, req.merchantId]);
+/** The owner sets a new temporary password; the employee is signed out and must choose their own. */
+r.post('/staff/:id/reset-password', requireOwner, ah(async (req, res) => {
+  const b = parse(z.object({ password: zPassword.optional() }), req.body || {});
+  const pass = b.password || tempPassword();
+  const row = await one('UPDATE staff SET password_hash=$1, must_change=true, failed_logins=0, locked_until=NULL, pw_version = pw_version + 1 WHERE id=$2 AND merchant_id=$3 RETURNING id, name, username',
+    [await hashPassword(pass), req.params.id, req.merchantId]);
   if (!row) throw new HttpError(404, 'not_found');
-  res.json({ staff: row, pin });
+  res.json({ staff: row, password: pass });
 }));
 
 const zCoupon = z.object({ title: z.string().trim().min(2).max(50), kind: z.enum(['percent', 'amount', 'item']), value: z.coerce.number().min(0).max(1000).default(0), minBill: z.coerce.number().min(0).max(1000).default(0), days: z.coerce.number().int().min(0).max(365).default(14) });

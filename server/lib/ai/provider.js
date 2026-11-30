@@ -38,7 +38,7 @@ const strip = (t) => String(t || '').replace(/<think>[\s\S]*?<\/think>/g, '').tr
 /** One chat completion. Returns { message, usage }. Throws an Error with a user-facing Arabic message on failure. */
 export async function chatCompletion({ messages, tools, settings, timeoutMs = 45000 }) {
   const s = settings || await aiSettings();
-  if (!s.configured) throw Object.assign(new Error('المساعد غير مضبوط بعد. يضبطه مدير المنصة من لوحة الإدارة.'), { code: 'ai_not_configured' });
+  if (!s.configured) throw Object.assign(new Error(s.hasKey || !(PROVIDERS[s.provider] || {}).needsKey ? 'المساعد غير مضبوط بعد. يضبطه مدير المنصة من لوحة الإدارة.' : 'لم يُحفظ مفتاح الخدمة بعد. الصق المفتاح ثم اضغط «احفظ واختبر».'), { code: 'ai_not_configured' });
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeoutMs);
   let res;
   try {

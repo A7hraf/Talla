@@ -38,6 +38,17 @@ r.get('/merchant/:slug', ah(async (req, res) => {
   res.json({ merchant: publicMerchant(m, p), design: { fields: p.designN.fields, logoAssetId: p.designN.logoAssetId, canvas: p.designN.canvas }, levels: levelsOf(p), style: styleFor(p.designN, 'regular'), program: { referralStamps: p.referral_stamps, birthdayStamps: p.birthday_stamps, theme: p.theme, color: p.color, rewardText: p.reward_text, stampsRequired: p.stamps_required, pointsPerOmr: p.points_per_omr, welcomeStamps: p.welcome_stamps, strip: cardView({ tier: 'regular', lifetime_points: 0, stamps: 0, rewards: 0, points: 0, cashback: 0, total_spent: 0 }, p).strip } });
 }));
 
+const requestLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
+/** A shop asks to join Talla; the platform admin reviews it and creates the account. */
+r.post('/shop-request', requestLimiter, ah(async (req, res) => {
+  const b = parse(z.object({ businessName: z.string().trim().min(2).max(60), businessType: z.string().max(20).optional().nullable(), name: z.string().trim().min(2).max(60),
+    phone: z.string().trim().min(6).max(20), email: z.string().trim().toLowerCase().email().optional().or(z.literal('')).nullable(), note: z.string().trim().max(500).optional().nullable(),
+    website: z.string().max(0).optional() }), req.body); // website: a honeypot field people never see
+  await one('INSERT INTO shop_requests (id, business_name, business_type, name, phone, email, note) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+    [id(), b.businessName, b.businessType || null, b.name, normPhone(b.phone) || b.phone, b.email || null, b.note || null]);
+  res.status(201).json({ ok: true });
+}));
+
 r.post('/join/:slug', joinLimiter, ah(async (req, res) => {
   const b = parse(z.object({ name: z.string().trim().min(2).max(60), phone: z.string(), birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(), whatsappOptIn: z.boolean().default(true), ref: z.string().trim().max(12).optional().nullable() }), req.body);
   const m = await one('SELECT * FROM merchants WHERE slug = $1', [req.params.slug.toLowerCase()]);

@@ -3,7 +3,7 @@
 import bcrypt from 'bcryptjs';
 import './env.js';
 import { pool, one, q, id } from './db.js';
-import { hashPassword, pinLookup } from './auth.js';
+import { hashPassword } from './auth.js';
 import { DEFAULT_TIERS } from './lib/loyalty.js';
 import { TEMPLATES } from '../shared/design.js';
 import { presetLayout } from '../shared/canvas.js';
@@ -35,11 +35,13 @@ async function main() {
       [id(), mid, name, addr, lat, lng, 'أنت قريب من مقهى الواحة. طلّة؟']);
     branches.push({ ...b, w });
   }
-  const staffDefs = [['سالم الهنائي', 'cashier', 0, '1234'], ['مريم الشحية', 'cashier', 1, '2345'], ['يوسف الفارسي', 'cashier', 2, '3456'], ['عبدالله الكلباني', 'manager', 0, '4567']];
+  // demo logins: username + the demo password (real shops get a temporary password they must change)
+  const staffDefs = [['سالم الهنائي', 'cashier', 0, 'salem.alwaha'], ['مريم الشحية', 'cashier', 1, 'maryam.alwaha'], ['يوسف الفارسي', 'cashier', 2, 'yousef.alwaha'], ['عبدالله الكلباني', 'manager', 0, 'abdullah.alwaha']];
   const staff = [];
-  for (const [name, role, bi, pin] of staffDefs) {
-    staff.push(await one('INSERT INTO staff (id, merchant_id, branch_id, name, role, pin_hash, pin_lookup, last_seen_at) VALUES ($1,$2,$3,$4,$5,$6,$7,now()) RETURNING *',
-      [id(), mid, branches[bi].id, name, role, await bcrypt.hash(pin, 10), pinLookup(mid, pin)]));
+  const demoHash = await bcrypt.hash('cashier-demo-26', 10);
+  for (const [name, role, bi, username] of staffDefs) {
+    staff.push(await one('INSERT INTO staff (id, merchant_id, branch_id, name, role, username, password_hash, last_seen_at) VALUES ($1,$2,$3,$4,$5,$6,$7,now()) RETURNING *',
+      [id(), mid, branches[bi].id, name, role, username, demoHash]));
   }
   const now = Date.now(), DAY = 86400000;
   await q(`INSERT INTO campaigns (id, merchant_id, name, kind, multiplier, audience, weekdays, start_hour, end_hour, starts_at, message, send_wallet)

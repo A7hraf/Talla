@@ -84,3 +84,17 @@ test('card layout: rotation and lock survive cleaning, rotation is clamped', () 
   assert.equal(e.locked, true);
   assert.equal(cleanElement({ id: 'eabc2', type: 'text', x: 1, y: 1, w: 3, h: 3, locked: 'yes' }).locked, false);
 });
+
+test('accounts: usernames, passwords and temporary passwords', async () => {
+  const { zUsername, zPassword, tempPassword } = await import('../lib/accounts.js');
+  assert.equal(zUsername.parse(' Salem.Alwaha '), 'salem.alwaha');
+  assert.throws(() => zUsername.parse('سالم'));
+  assert.throws(() => zUsername.parse('ab'));
+  assert.throws(() => zPassword.parse('12345678'), /حروف وأرقام/);
+  assert.throws(() => zPassword.parse('abc12'));
+  assert.equal(zPassword.parse('kahwa2026'), 'kahwa2026');
+  const t = tempPassword();
+  assert.match(t, /^[a-z]{4}-[2-9]{4}-[a-z]{4}$/);
+  assert.doesNotThrow(() => zPassword.parse(t));
+  assert.notEqual(t, tempPassword());
+});

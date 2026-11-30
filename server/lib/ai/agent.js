@@ -21,13 +21,13 @@ export async function actorFromSession(session) {
   if (ent.status === 'suspended') throw new HttpError(403, 'suspended', 'حساب المحل موقوف مؤقتاً.');
   const m = await one('SELECT name FROM merchants WHERE id = $1', [session.mid]);
   if (session.kind === 'staff') {
-    const s = await one('SELECT id, name, role, permissions, active, branch_id FROM staff WHERE id = $1 AND merchant_id = $2', [session.sid, session.mid]);
-    if (!s || !s.active) throw new HttpError(401, 'unauthorized');
+    const s = await one('SELECT id, name, role, permissions, active, branch_id, pw_version, must_change FROM staff WHERE id = $1 AND merchant_id = $2', [session.sid, session.mid]);
+    if (!s || !s.active || (session.pwv ?? 0) !== s.pw_version || s.must_change) throw new HttpError(401, 'unauthorized');
     const perms = staffPerms(s.role, s.permissions);
     return { kind: 'staff', id: s.id, name: s.name, role: 'staff', staffRole: s.role, merchantId: session.mid, shop: m.name, ent, perms, branchId: s.branch_id, canPhone: perms.phone };
   }
-  const u = await one('SELECT id, name, role FROM users WHERE id = $1 AND merchant_id = $2', [session.uid, session.mid]);
-  if (!u) throw new HttpError(401, 'unauthorized');
+  const u = await one('SELECT id, name, role, pw_version, must_change FROM users WHERE id = $1 AND merchant_id = $2', [session.uid, session.mid]);
+  if (!u || (session.pwv ?? 0) !== u.pw_version || u.must_change) throw new HttpError(401, 'unauthorized');
   return { kind: 'user', id: u.id, name: u.name, role: u.role, merchantId: session.mid, shop: m.name, ent, perms: Object.fromEntries(STAFF_PERM_KEYS.map((k) => [k, true])), canPhone: true };
 }
 

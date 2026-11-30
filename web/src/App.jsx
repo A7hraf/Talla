@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { api } from './api.js';
 import { Spinner } from './ui.jsx';
 import Landing from './pages/Landing.jsx';
-import { Login, Signup } from './pages/Auth.jsx';
+import { Login, JoinRequest, ForcePasswordScreen } from './pages/Auth.jsx';
 import ConsoleLayout from './pages/console/Layout.jsx';
 import Home from './pages/console/Home.jsx';
 import Customers from './pages/console/Customers.jsx';
@@ -38,7 +38,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
+        <Route path="/signup" element={<Navigate to="/join-request" replace />} />
+        <Route path="/join-request" element={<JoinRequest />} />
         <Route path="/app" element={<RequireUser><ConsoleLayout /></RequireUser>}>
           <Route index element={<Home />} />
           <Route path="customers" element={<Customers />} />
@@ -70,5 +71,6 @@ function RequireUser({ children }) {
   if (me === undefined) return <Spinner />;
   if (!me.user) return <Navigate to="/login" replace />;
   if (me.user.kind !== 'user') return <Navigate to="/staff" replace />;
+  if (me.user.mustChange) return <ForcePasswordScreen who="user" />;
   return children;
 }
