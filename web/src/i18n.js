@@ -25,6 +25,7 @@ if (typeof document !== 'undefined') {
   document.documentElement.lang = LANG;
   document.documentElement.dir = DIR;
   globalThis.__TALLA_LANG = LANG;
+  if (isEn) document.title = 'Talla · Loyalty cards in the wallet';
   try { document.cookie = 'talla_lang=' + LANG + '; path=/; max-age=31536000; samesite=lax'; } catch { /* ignore */ }
 }
 
