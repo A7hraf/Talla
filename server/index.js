@@ -18,6 +18,8 @@ import v1Routes from './routes/v1.js';
 import adminRoutes from './routes/admin.js';
 import aiRoutes from './routes/ai.js';
 import { bootstrapAdmin } from './lib/platform.js';
+import { i18nMiddleware } from './lib/i18n.js';
+import { one } from './db.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'web', 'dist');
@@ -42,6 +44,7 @@ app.use(compression());
 app.use('/api/console/assets', express.json({ limit: '2.6mb' }));
 app.use(express.json({ limit: '200kb' }));
 app.use(cookieParser());
+app.use('/api', i18nMiddleware);
 
 app.get('/healthz', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true }); } catch { res.status(503).json({ ok: false }); }
@@ -58,6 +61,19 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'not_found' }));
 
 if (fs.existsSync(dist)) {
   app.use(express.static(dist, { index: false, maxAge: '7d', setHeaders: (res, p) => { if (p.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
+  // customer pages open in the shop's language; the page reads it from a meta tag (no inline script, so the CSP stays strict)
+  let html = null;
+  const page = () => (html ??= fs.readFileSync(path.join(dist, 'index.html'), 'utf8'));
+  app.get(['/c/:token', '/j/:slug'], async (req, res, next) => {
+    try {
+      const row = req.params.token
+        ? await one('SELECT m.lang FROM customers c JOIN merchants m ON m.id = c.merchant_id WHERE c.card_token = $1', [req.params.token])
+        : await one('SELECT lang FROM merchants WHERE slug = $1', [req.params.slug]);
+      const lang = row?.lang === 'en' ? 'en' : 'ar';
+      res.setHeader('Cache-Control', 'no-cache');
+      res.type('html').send(page().replace('<head>', `<head>\n    <meta name="talla-shop-lang" content="${lang}">`));
+    } catch (e) { next(e); }
+  });
   app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 

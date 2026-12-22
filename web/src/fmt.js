@@ -1,7 +1,8 @@
 const nf = new Intl.NumberFormat('en-US');
 const nf3 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-const df = new Intl.DateTimeFormat('ar-OM-u-nu-latn', { day: 'numeric', month: 'long', timeZone: 'Asia/Muscat' });
-const dtf = new Intl.DateTimeFormat('ar-OM-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Muscat' });
+import { LOCALE, isEn } from './i18n.js';
+const df = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'long', timeZone: 'Asia/Muscat' });
+const dtf = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Muscat' });
 
 export const n = (v) => nf.format(Math.round(Number(v) || 0));
 export const omr = (v) => nf3.format(Number(v) || 0) + ' ر.ع';
@@ -15,6 +16,7 @@ export function ago(v) {
   if (s < 3600) return 'قبل ' + Math.floor(s / 60) + ' د';
   if (s < 86400) return 'قبل ' + Math.floor(s / 3600) + ' س';
   const d = Math.floor(s / 86400);
+  if (isEn) return d === 1 ? 'Yesterday' : d + ' days ago';
   if (d === 1) return 'أمس';
   if (d === 2) return 'قبل يومين';
   if (d <= 10) return 'قبل ' + d + ' أيام';

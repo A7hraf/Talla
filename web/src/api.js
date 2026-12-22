@@ -6,7 +6,7 @@ async function request(method, url, body) {
   const res = await fetch(url, {
     method,
     credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { 'x-lang': globalThis.__TALLA_LANG || 'ar', ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined
   });
   const isJson = (res.headers.get('content-type') || '').includes('json');

@@ -56,7 +56,7 @@ r.post('/logout', (req, res) => { clearSession(res); res.json({ ok: true }); });
 r.get('/me', ah(async (req, res) => {
   const s = readSession(req);
   if (!s) return res.json({ user: null });
-  const m = await one('SELECT id, name, slug, business_type, logo_letter, logo_color FROM merchants WHERE id = $1', [s.mid]);
+  const m = await one('SELECT id, name, slug, business_type, logo_letter, logo_color, lang FROM merchants WHERE id = $1', [s.mid]);
   if (!m) { clearSession(res); return res.json({ user: null }); }
   if (s.kind === 'user') {
     const u = await one('SELECT id, name, email, role, must_change, pw_version FROM users WHERE id = $1', [s.uid]);

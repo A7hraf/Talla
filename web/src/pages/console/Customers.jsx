@@ -73,7 +73,7 @@ export default function Customers() {
               <tbody>
                 {list.data.customers.map((c) => (
                   <tr key={c.id} className="click" onClick={() => setOpenId(c.id)}>
-                    <td><button style={{ border: 0, background: 'transparent', padding: 0, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'right' }} aria-label={'افتح ' + c.name}>
+                    <td><button style={{ border: 0, background: 'transparent', padding: 0, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'start' }} aria-label={'افتح ' + c.name}>
                       <span className="avatar" style={{ background: 'var(--teal-xl)', color: 'var(--teal-d)' }}>{c.name[0]}</span>
                       <span><b style={{ display: 'block', fontWeight: 600 }}>{c.name}</b><span className="hint ltr num" style={{ display: 'block' }}>{c.phone}</span></span>
                     </button></td>

@@ -109,7 +109,7 @@ function OfferForm({ initial, onClose, onSaved }) {
           <span className="label">ماذا يحصل العميل؟</span>
           <div className="grid-3" style={{ marginTop: 8 }}>
             {Object.entries(KIND).map(([k, l]) => (
-              <button type="button" key={k} onClick={() => set('kind', k)} aria-pressed={f.kind === k} className="tile" style={{ padding: 14, textAlign: 'right', border: f.kind === k ? '2.5px solid var(--teal)' : '1.5px solid var(--line)', background: f.kind === k ? 'var(--teal-xl)' : '#fff' }}>
+              <button type="button" key={k} onClick={() => set('kind', k)} aria-pressed={f.kind === k} className="tile" style={{ padding: 14, textAlign: 'start', border: f.kind === k ? '2.5px solid var(--teal)' : '1.5px solid var(--line)', background: f.kind === k ? 'var(--teal-xl)' : '#fff' }}>
                 <b>{l}</b><div className="hint">{k === 'multiplier' ? 'على كل فاتورة' : k === 'bonus_stamp' ? 'في الزيارة' : 'بدون مكافأة'}</div>
               </button>
             ))}

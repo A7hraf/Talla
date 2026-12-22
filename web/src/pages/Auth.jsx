@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useSession } from '../App.jsx';
-import { Field, Icon, Logo, Wordmark } from '../ui.jsx';
+import { Field, Icon, LangSwitch, Logo, Wordmark } from '../ui.jsx';
 import { Strip } from '../components/WalletPass.jsx';
 import { TEMPLATES } from '../../../shared/design.js';
 
@@ -28,7 +28,10 @@ function AuthFrame({ title, sub, children, footer }) {
   return (
     <div className="auth">
       <main className="auth-form">
-        <Link to="/" className="row" style={{ gap: 10, textDecoration: 'none' }} aria-label="طلّة، الصفحة الرئيسية"><Logo size={38} /><Wordmark size={26} /></Link>
+        <div className="row" style={{ justifyContent: 'space-between', gap: 12 }}>
+          <Link to="/" className="row" style={{ gap: 10, textDecoration: 'none' }} aria-label="طلّة، الصفحة الرئيسية"><Logo size={38} /><Wordmark size={26} /></Link>
+          <LangSwitch />
+        </div>
         <div style={{ marginTop: 'auto', marginBottom: 'auto', paddingBlock: 32 }}>
           <h1>{title}</h1>
           {sub && <p className="muted" style={{ marginTop: 8, marginBottom: 26, maxWidth: 420 }}>{sub}</p>}

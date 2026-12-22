@@ -23,6 +23,7 @@ import { appleReady, googleReady } from '../lib/wallet.js';
 import { config } from '../env.js';
 import { sortedTiers } from '../lib/loyalty.js';
 import { aiSettings } from '../lib/ai/provider.js';
+import { trDeep } from '../lib/i18n.js';
 
 const r = Router();
 r.use(requireUser);
@@ -54,6 +55,22 @@ r.get('/assets', ah(async (req, res) => res.json({ assets: await listAssets(req.
 r.post('/assets', F('uploads'), requireOwner, ah(async (req, res) => {
   const b = parse(z.object({ kind: z.enum(['logo', 'banner', 'stamp_bg', 'reward', 'stamp', 'story', 'art']), dataUrl: z.string().max(2400000) }), req.body);
   res.status(201).json({ asset: await saveAsset(req.merchantId, b.kind, b.dataUrl) });
+}));
+
+// the shop's language: its customer pages, Wallet passes and new default texts follow it.
+// translateDefaults also switches texts the shop never changed (level names, card labels…) to that language.
+r.put('/merchant/lang', requireOwner, ah(async (req, res) => {
+  const b = parse(z.object({ lang: z.enum(['ar', 'en']), translateDefaults: z.boolean().default(false) }), req.body);
+  const m = await one('UPDATE merchants SET lang = $1 WHERE id = $2 RETURNING *', [b.lang, req.merchantId]);
+  let changed = 0;
+  if (b.translateDefaults && b.lang === 'en') {
+    const p = await one('SELECT reward_text, tiers, design FROM programs WHERE merchant_id = $1', [req.merchantId]);
+    const next = { reward_text: trDeep(p.reward_text, 'en'), tiers: trDeep(p.tiers, 'en'), design: trDeep(p.design, 'en') };
+    changed = ['reward_text', 'tiers', 'design'].filter((k) => JSON.stringify(next[k]) !== JSON.stringify(p[k])).length;
+    await q('UPDATE programs SET reward_text = $1, tiers = $2, design = $3 WHERE merchant_id = $4', [next.reward_text, JSON.stringify(next.tiers), JSON.stringify(next.design), req.merchantId]);
+    await q("UPDATE branches SET name = 'Main branch' WHERE merchant_id = $1 AND name = 'الفرع الرئيسي'", [req.merchantId]);
+  }
+  res.json({ merchant: m, changed });
 }));
 
 r.put('/merchant', requireOwner, ah(async (req, res) => {

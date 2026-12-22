@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../api.js';
-import { ErrorBox, Icon, Logo, Spinner, StampDots, useLoad, useToast } from '../../ui.jsx';
+import { ErrorBox, LangSwitch, Icon, Logo, Spinner, StampDots, useLoad, useToast } from '../../ui.jsx';
 import WalletPass, { FlipHint } from '../../components/WalletPass.jsx';
 import Tilt from '../../components/Tilt.jsx';
 import { n, omr, TX_LABEL, date, leftText, countUnit } from '../../fmt.js';
@@ -133,7 +133,7 @@ export default function CardPage() {
           </ol>
         </section>
         <p className="hint" style={{ textAlign: 'center' }}>نصيحة: من قائمة المتصفح اختر «إضافة إلى الشاشة الرئيسية» لتكون بطاقتك دائماً قريبة.</p>
-        <div className="row hint" style={{ justifyContent: 'center', gap: 8 }}><Logo size={22} />مدعوم من طلّة</div>
+        <div className="row hint" style={{ justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}><span className="row" style={{ gap: 8 }}><Logo size={22} />مدعوم من طلّة</span><LangSwitch /></div>
       </div>
     </div>
   );

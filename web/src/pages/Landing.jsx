@@ -1,6 +1,6 @@
 import { Link, Navigate } from 'react-router-dom';
 import { useSession } from '../App.jsx';
-import { Icon, Logo, Wordmark } from '../ui.jsx';
+import { Icon, LangSwitch, Logo, Wordmark } from '../ui.jsx';
 import { Strip } from '../components/WalletPass.jsx';
 import { ShowcasePass } from './Auth.jsx';
 import { TEMPLATES } from '../../../shared/design.js';
@@ -23,6 +23,7 @@ export default function Landing() {
             <a href="#how" className="lp-link hide-sm">كيف تعمل</a>
             <Link to="/staff" className="lp-link">الكاشير</Link>
             <Link to="/login" className="lp-link">دخول</Link>
+            <LangSwitch dark className="lp-lang" />
             <Link to="/join-request" className="btn btn-sm lp-cta">اطلب الانضمام</Link>
           </nav>
         </header>

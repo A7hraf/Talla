@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../ui.jsx';
+import { LOCALE } from '../i18n.js';
 
 /** Very small, safe markdown: paragraphs, bullet lists, **bold**. Everything is rendered as text. */
 function Rich({ text }) {
@@ -95,7 +96,7 @@ export default function Assistant({ variant = 'console' }) {
             </header>
             <div className="ai-body" aria-live="polite">
               {list ? (
-                <div className="ai-list">{list.length === 0 ? <p className="hint">لا توجد محادثات سابقة.</p> : list.map((c) => <button key={c.id} onClick={() => openConv(c.id)}><b>{c.title || 'محادثة'}</b><span className="hint">{new Date(c.updated_at).toLocaleDateString('ar-OM')}</span></button>)}</div>
+                <div className="ai-list">{list.length === 0 ? <p className="hint">لا توجد محادثات سابقة.</p> : list.map((c) => <button key={c.id} onClick={() => openConv(c.id)}><b>{c.title || 'محادثة'}</b><span className="hint">{new Date(c.updated_at).toLocaleDateString(LOCALE)}</span></button>)}</div>
               ) : msgs.length === 0 ? (
                 <div className="ai-empty">
                   <span className="ai-orb big" aria-hidden="true" />

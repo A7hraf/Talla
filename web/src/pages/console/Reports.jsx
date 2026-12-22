@@ -123,7 +123,7 @@ export default function Reports() {
           </section>
           <section className="tile span-7">
             <h2 style={{ marginBottom: 10 }}>أين تذهب تكلفة المكافآت</h2>
-            <HBars rows={r.roi.breakdown.map(([l, v, c]) => [l, v, c != null ? c + ' مرة' : null])} fmt={omr} />
+            <HBars rows={r.roi.breakdown.map(([l, v, c]) => [l, v, c != null ? (c === 1 ? 'مرة واحدة' : c + ' مرة') : null])} fmt={omr} />
             <div className="kpi-row" style={{ marginTop: 14 }}>
               <Kpi l="متوسط الفاتورة" v={omr(r.roi.avgBill)} />
               <Kpi l="قيمة العميل (متوسط ما صرفه)" v={omr(r.members.clv)} />

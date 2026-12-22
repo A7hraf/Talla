@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
-import { ErrorBox, Field, Icon, Logo, MerchantBadge, Spinner, useLoad } from '../../ui.jsx';
+import { ErrorBox, LangSwitch, Field, Icon, Logo, MerchantBadge, Spinner, useLoad } from '../../ui.jsx';
 import { Strip } from '../../components/WalletPass.jsx';
 
 export default function Join() {
@@ -40,7 +40,7 @@ export default function Join() {
           {err && <p className="error-text" role="alert">{err}</p>}
           <button className="btn btn-primary btn-lg" disabled={busy}>{busy ? 'جارٍ إنشاء بطاقتك…' : 'احصل على بطاقتي'}</button>
         </form>
-        <div className="row hint" style={{ justifyContent: 'center', gap: 8 }}><Logo size={22} />مدعوم من طلّة</div>
+        <div className="row hint" style={{ justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}><span className="row" style={{ gap: 8 }}><Logo size={22} />مدعوم من طلّة</span><LangSwitch /></div>
       </div>
     </div>
   );

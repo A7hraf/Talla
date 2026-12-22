@@ -14,6 +14,7 @@ r.use(ah(async (req, res, next) => {
   const s = readSession(req);
   if (!s || !['user', 'staff', 'admin'].includes(s.kind)) return res.status(401).json({ error: 'unauthorized' });
   req.ctx = await actorFromSession(s);
+  if (req.ctx) req.ctx.lang = req.lang || 'ar';
   next();
 }));
 

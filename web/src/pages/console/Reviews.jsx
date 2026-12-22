@@ -37,7 +37,7 @@ export default function Reviews() {
             <button key={x.r} className="dist-row" aria-pressed={rating === x.r} onClick={() => { setShown(20); setRating(rating === x.r ? 0 : x.r); }}>
               <span className="num" style={{ width: 18 }}>{x.r}</span><Icon name="star" size={14} style={{ color: '#E39A0E' }} fill="#FFB627" />
               <span className="dist-bar"><span style={{ width: (x.n / max) * 100 + '%', background: x.r <= 2 ? 'var(--coral)' : x.r === 3 ? 'var(--saffron)' : 'var(--teal)' }} /></span>
-              <span className="num hint" style={{ width: 30, textAlign: 'left' }}>{x.n}</span>
+              <span className="num hint" style={{ width: 30, textAlign: 'end' }}>{x.n}</span>
             </button>
           ))}
           <p className="hint" style={{ marginTop: 8 }}>اضغط على صف لعرض تقييماته فقط.</p>

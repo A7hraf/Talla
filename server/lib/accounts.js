@@ -6,6 +6,7 @@ import { HttpError, slugify, normPhone } from './util.js';
 import { hashPassword, checkPassword } from '../auth.js';
 import { DEFAULT_TIERS } from './loyalty.js';
 import { TEMPLATES, normalizeDesign } from '../../shared/design.js';
+import { trDeep } from './i18n.js';
 
 export const zUsername = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{2,31}$/, 'اسم المستخدم: 3 إلى 32 حرفاً إنجليزياً أو أرقاماً، ويمكن استخدام . _ -');
 /** A password people can live with but that a guesser can't: 8+ characters, letters and numbers, not the username. */
@@ -44,6 +45,8 @@ export function tempPassword() {
 }
 
 const THEME_BY_TYPE = { cafe: 'cups', carwash: 'car', bakery: 'cake', restaurant: 'burger', salon: 'garden', florist: 'garden', perfume: 'perfume', juice: 'juice', gym: 'gym', other: 'house' };
+// English rewards read inside a sentence ("Join and get a free drink"), so they start in lower case
+const REWARD_EN = { cafe: 'a free drink', carwash: 'a free wash', bakery: 'a free piece', restaurant: 'a free meal', salon: 'a free service', florist: 'a free small bouquet', perfume: 'a gift perfume', juice: 'a free juice', gym: 'a free session', other: 'a free gift' };
 const REWARD_BY_TYPE = { cafe: 'مشروب مجاني', carwash: 'غسلة مجانية', bakery: 'قطعة مجانية', restaurant: 'وجبة مجانية', salon: 'خدمة مجانية', florist: 'باقة صغيرة مجانية', perfume: 'عطر هدية', juice: 'عصير مجاني', gym: 'حصة مجانية', other: 'هدية مجانية' };
 export const BUSINESS_TYPES = Object.keys(THEME_BY_TYPE);
 export const BUSINESS_NAMES = { cafe: 'مقهى', carwash: 'مغسلة سيارات', bakery: 'مخبز وحلويات', restaurant: 'مطعم', salon: 'صالون', florist: 'ورود', perfume: 'عطور', juice: 'عصائر', gym: 'نادي رياضي', other: 'نشاط آخر' };
@@ -65,7 +68,8 @@ export const zNewShop = z.object({
   plan: z.string().trim().max(30).optional(),
   slug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,30}$/, 'رابط المحل: أحرف إنجليزية وأرقام وشرطة').optional().or(z.literal('')).nullable(),
   password: zPassword.optional().nullable(),
-  requestId: z.string().max(40).optional().nullable()
+  requestId: z.string().max(40).optional().nullable(),
+  lang: z.enum(['ar', 'en']).default('ar')
 });
 
 /** Creates a shop with its program, main branch and owner. Returns the temporary password when none was given. */
@@ -79,11 +83,13 @@ export async function createShop(b) {
     if (!/[a-z]/.test(slug)) slug = 'shop';
     while (await c.one('SELECT 1 FROM merchants WHERE slug = $1', [slug])) slug = slug.replace(/-\d+$/, '') + '-' + Math.floor(Math.random() * 9000 + 1000);
     const mid = id();
-    await c.q('INSERT INTO merchants (id, name, slug, business_type, logo_letter, phone, plan) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [mid, b.businessName, slug, b.businessType, b.businessName.trim()[0], b.phone ? normPhone(b.phone) : null, b.plan || 'pro']);
+    const lang = b.lang === 'en' ? 'en' : 'ar';
+    await c.q('INSERT INTO merchants (id, name, slug, business_type, logo_letter, phone, plan, lang) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [mid, b.businessName, slug, b.businessType, b.businessName.trim()[0], b.phone ? normPhone(b.phone) : null, b.plan || 'pro', lang]);
+    // an English shop starts with English card labels, level names and reward text
     await c.q('INSERT INTO programs (merchant_id, theme, reward_text, tiers, design) VALUES ($1,$2,$3,$4,$5)',
-      [mid, THEME_BY_TYPE[b.businessType], REWARD_BY_TYPE[b.businessType], JSON.stringify(DEFAULT_TIERS), JSON.stringify(normalizeDesign(starterDesign(b.businessType)))]);
-    await c.q('INSERT INTO branches (id, merchant_id, name) VALUES ($1,$2,$3)', [id(), mid, 'الفرع الرئيسي']);
+      [mid, THEME_BY_TYPE[b.businessType], lang === 'en' ? REWARD_EN[b.businessType] : REWARD_BY_TYPE[b.businessType], JSON.stringify(trDeep(DEFAULT_TIERS, lang)), JSON.stringify(trDeep(normalizeDesign(starterDesign(b.businessType)), lang))]);
+    await c.q('INSERT INTO branches (id, merchant_id, name) VALUES ($1,$2,$3)', [id(), mid, trDeep('الفرع الرئيسي', lang)]);
     const uid = id();
     // the owner chooses their own password at first sign-in, whoever typed this one
     await c.q('INSERT INTO users (id, merchant_id, name, email, password_hash, role, must_change) VALUES ($1,$2,$3,$4,$5,$6,true)', [uid, mid, b.ownerName, b.ownerEmail, hash, 'owner']);

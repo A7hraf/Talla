@@ -23,7 +23,9 @@ export function personalise(text, customer, merchant) {
     .replaceAll('{الاسم}', customer.name.split(' ')[0])
     .replaceAll('{name}', customer.name.split(' ')[0])
     .replaceAll('{المحل}', merchant.name)
-    .replaceAll('{النقاط}', String(customer.points));
+    .replaceAll('{shop}', merchant.name)
+    .replaceAll('{النقاط}', String(customer.points))
+    .replaceAll('{points}', String(customer.points));
 }
 
 /** Queue or send one message per customer; returns a summary. */

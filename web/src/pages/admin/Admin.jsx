@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api.js';
-import { ErrorBox, Field, Icon, Logo, Modal, Spinner, Switch, useLoad, useToast } from '../../ui.jsx';
+import { ErrorBox, Field, Icon, LangSwitch, Logo, Modal, Spinner, Switch, useLoad, useToast } from '../../ui.jsx';
 import { n, omr, ago } from '../../fmt.js';
 import { FEATURES, FEATURE_KEYS, LIMITS, LIMIT_KEYS, AI_CAPS, AI_CAP_KEYS } from '../../../../shared/plans.js';
 import Assistant from '../../components/Assistant.jsx';
 import { CredsModal } from '../console/Team.jsx';
 import { PasswordInput } from '../Auth.jsx';
+import { LANG } from '../../i18n.js';
 
 const STATUS = { active: 'نشط', suspended: 'موقوف' };
 const groupsOf = () => [...new Set(FEATURE_KEYS.map((k) => FEATURES[k].group))];
@@ -21,6 +22,7 @@ export function AdminLogin() {
       <Field label="البريد" id="ae"><input id="ae" className="input ltr" type="email" autoComplete="username" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
       <Field label="كلمة المرور" id="ap"><input id="ap" className="input ltr" type="password" autoComplete="current-password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
       <button className="btn btn-primary btn-block" disabled={busy}>دخول</button>
+      <div className="center"><LangSwitch /></div>
     </form></div>
   );
 }
@@ -269,7 +271,10 @@ export default function Admin() {
       <header className="admin-top">
         <div className="row" style={{ gap: 12 }}><Logo size={40} /><div><b>إدارة منصة طلّة</b><div className="hint">{me.data.admin.name}</div></div></div>
         <nav className="seg" aria-label="أقسام الإدارة">{TABS.map(([k, l, ic]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}><Icon name={ic} size={16} />{l}</button>)}</nav>
-        <button className="btn btn-ghost btn-sm" onClick={async () => { await api.post('/api/admin/logout'); nav('/admin/login'); }}><Icon name="logout" size={16} />خروج</button>
+        <div className="row" style={{ gap: 8 }}>
+          <LangSwitch />
+          <button className="btn btn-ghost btn-sm" onClick={async () => { await api.post('/api/admin/logout'); nav('/admin/login'); }}><Icon name="logout" size={16} />خروج</button>
+        </div>
       </header>
       <main className="admin-main">{body}</main>
       <Assistant variant="admin" />
@@ -281,7 +286,7 @@ const BTYPES = [['cafe', 'مقهى'], ['restaurant', 'مطعم'], ['bakery', 'م
 
 /** Only the platform admin creates shops. The owner gets a temporary password and chooses their own at first sign-in. */
 function NewShop({ init, plans, onClose, onDone }) {
-  const [f, setF] = useState({ businessName: init.business_name || '', businessType: init.business_type || 'cafe', ownerName: init.name || '', ownerEmail: init.email || '', phone: init.phone || '', plan: 'pro', slug: '', requestId: init.id || null });
+  const [f, setF] = useState({ businessName: init.business_name || '', businessType: init.business_type || 'cafe', ownerName: init.name || '', ownerEmail: init.email || '', phone: init.phone || '', plan: 'pro', slug: '', lang: LANG, requestId: init.id || null });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const go = async (e) => {
@@ -303,6 +308,7 @@ function NewShop({ init, plans, onClose, onDone }) {
           <Field label="هاتف المحل" id="np" hint="اختياري"><input id="np" className="input ltr" inputMode="tel" value={f.phone} onChange={set('phone')} /></Field>
           <Field label="الباقة" id="npl"><select id="npl" className="select" value={f.plan} onChange={set('plan')}>{Object.entries(plans).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}</select></Field>
         </div>
+        <Field label="لغة المحل" id="nlang" hint="لغة البطاقة وصفحات العملاء والنصوص الافتراضية. يغيّرها المالك لاحقاً من الإعدادات."><select id="nlang" className="select" value={f.lang} onChange={set('lang')}><option value="ar">{/* no-i18n */ 'العربية'}</option><option value="en">English</option></select></Field>
         <Field label="رابط انضمام العملاء" id="nsl" hint={'talla…/j/' + (f.slug || 'alwaha') + '. بالإنجليزية، أو اتركه فارغاً'}><input id="nsl" className="input ltr" autoCapitalize="none" spellCheck="false" value={f.slug} onChange={set('slug')} placeholder="alrayan-bakery" /></Field>
         <p className="hint">نُنشئ كلمة مرور مؤقتة تظهر لك مرة واحدة، ويُطلب من المالك تغييرها عند أول دخول.</p>
         {err && <p className="error-text" role="alert">{err}</p>}

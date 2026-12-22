@@ -24,7 +24,8 @@ const cardLink = (c) => (config.publicUrl || '') + '/c/' + c.card_token;
 
 async function queue(merchant, c, kind, text, extra = {}) {
   if (!c.whatsapp_opt_in) return null;
-  const body = personalise(text, c, merchant).replaceAll('{الرابط}', cardLink(c)).replaceAll('{المكافأة}', extra.reward || 'المكافأة');
+  const body = personalise(text, c, merchant).replaceAll('{الرابط}', cardLink(c)).replaceAll('{link}', cardLink(c))
+    .replaceAll('{المكافأة}', extra.reward || 'المكافأة').replaceAll('{reward}', extra.reward || 'your reward');
   let status = 'link';
   if (whatsappReady()) {
     try {

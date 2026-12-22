@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { useConsole } from './Layout.jsx';
-import { Field, Icon, MerchantBadge, Spinner, useLoad, useToast } from '../../ui.jsx';
+import { Field, Icon, LangSwitch, MerchantBadge, Spinner, Switch, useLoad, useToast } from '../../ui.jsx';
 import { ChangePassword } from '../Auth.jsx';
+import { LANG, LOCALE } from '../../i18n.js';
 
 const COLORS = ['#FF6B5B', '#0E7C7B', '#FFB627', '#7B5BD6', '#E84393', '#2E6FB8', '#2BA84A', '#8A5A2B'];
 
@@ -68,9 +69,47 @@ export default function Settings() {
           <div className="row" style={{ gap: 10, marginBottom: 14 }}><span className="stat-ic"><Icon name="lock" size={18} /></span><div><h2>كلمة المرور</h2><p className="hint">تغييرها يُخرج حسابك من كل الأجهزة الأخرى.</p></div></div>
           <ChangePassword onDone={() => toast('غُيّرت كلمة المرور')} />
         </section>
+        <Language merchant={merchant} reloadBase={reloadBase} />
         <Developers />
       </div>
     </>
+  );
+}
+
+function Language({ merchant, reloadBase }) {
+  const toast = useToast();
+  const [lang, setL] = useState(merchant.lang || 'ar');
+  const [defaults, setDefaults] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api.put('/api/console/merchant/lang', { lang, translateDefaults: lang === 'en' && defaults });
+      toast(r.changed ? 'حُفظت لغة المحل، وتُرجمت النصوص الافتراضية للبطاقة' : 'حُفظت لغة المحل');
+      reloadBase();
+    } catch (x) { toast(x.message, 'err'); } finally { setBusy(false); }
+  };
+  return (
+    <section className="tile span-6" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="row" style={{ gap: 10 }}><span className="stat-ic"><Icon name="globe" size={18} /></span><div><h2>اللغة</h2><p className="hint">لغة الشاشات لك أنت على هذا الجهاز، ولغة المحل لعملائك.</p></div></div>
+      <div className="row" style={{ justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div><b style={{ fontWeight: 600 }}>لغة الشاشات</b><p className="hint">{LANG === 'en' ? 'English' : /* no-i18n */ 'العربية'}</p></div>
+        <LangSwitch />
+      </div>
+      <Field label="لغة المحل" id="slang" hint="صفحة البطاقة وصفحة الانضمام وبطاقة المحفظة تظهر بها للعميل، ويستطيع العميل التبديل.">
+        <select id="slang" className="select" value={lang} onChange={(e) => setL(e.target.value)}>
+          <option value="ar">{/* no-i18n */ 'العربية'}</option>
+          <option value="en">English</option>
+        </select>
+      </Field>
+      {lang === 'en' && merchant.lang !== 'en' && (
+        <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
+          <Switch checked={defaults} onChange={setDefaults} label="ترجم النصوص الافتراضية" />
+          <p className="hint" style={{ margin: 0 }}>ترجم النصوص الافتراضية (أسماء المستويات وعناوين البطاقة) إلى الإنجليزية. ما كتبته بنفسك يبقى كما هو.</p>
+        </div>
+      )}
+      <div><button className="btn btn-primary" disabled={busy || lang === (merchant.lang || 'ar')} onClick={save}>احفظ لغة المحل</button></div>
+    </section>
   );
 }
 
@@ -101,7 +140,7 @@ function Developers() {
           <div className="row" style={{ justifyContent: 'space-between' }}><b>مفاتيح API</b><button className="btn btn-soft btn-sm" onClick={newKey}><Icon name="plus" size={16} />مفتاح جديد</button></div>
           {fresh && <div className="key-once"><p><b>انسخ المفتاح الآن</b>، لن يظهر مرة أخرى:</p><code className="ltr">{fresh}</code><button className="btn btn-primary btn-sm" onClick={() => copy(fresh)}><Icon name="copy" size={16} />انسخ</button></div>}
           {keys.data.keys.length === 0 && <p className="hint">لا توجد مفاتيح.</p>}
-          {keys.data.keys.map((k) => <div key={k.id} className="row" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid #EDF2F1' }}><span><b style={{ fontWeight: 600 }}>{k.name}</b> <span className="hint ltr">{k.prefix}…</span><span className="hint" style={{ display: 'block' }}>{k.last_used_at ? 'آخر استخدام ' + new Date(k.last_used_at).toLocaleString('ar-OM') : 'لم يُستخدم بعد'}</span></span><button className="btn btn-ghost btn-sm" onClick={() => revoke(k)}>إيقاف</button></div>)}
+          {keys.data.keys.map((k) => <div key={k.id} className="row" style={{ justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid #EDF2F1' }}><span><b style={{ fontWeight: 600 }}>{k.name}</b> <span className="hint ltr">{k.prefix}…</span><span className="hint" style={{ display: 'block' }}>{k.last_used_at ? 'آخر استخدام ' + new Date(k.last_used_at).toLocaleString(LOCALE) : 'لم يُستخدم بعد'}</span></span><button className="btn btn-ghost btn-sm" onClick={() => revoke(k)}>إيقاف</button></div>)}
           <b style={{ marginTop: 8 }}>Webhooks</b>
           <p className="hint">نرسل لنظامك إشعاراً عند: انضمام عضو، تسجيل زيارة، صرف مكافأة. موقّع بـ HMAC-SHA256 في الترويسة X-Talla-Signature.</p>
           <form className="row" onSubmit={addHook}><input className="input ltr" placeholder="https://your-pos.com/talla" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="رابط webhook" /><button className="btn btn-soft btn-sm" disabled={!url}>أضف</button></form>

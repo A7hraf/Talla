@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useSession } from '../../App.jsx';
 import { api } from '../../api.js';
-import { Icon, Logo, MerchantBadge, useLoad } from '../../ui.jsx';
+import { Icon, LangSwitch, Logo, MerchantBadge, useLoad } from '../../ui.jsx';
 import Assistant from '../../components/Assistant.jsx';
 import CommandPalette from '../../components/CommandPalette.jsx';
 
@@ -49,6 +49,7 @@ export default function ConsoleLayout() {
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
             <button className="icon-btn" title="بحث سريع (Ctrl+K)" aria-label="بحث سريع (Ctrl+K)" onClick={() => window.dispatchEvent(new Event('talla-palette'))}><Icon name="search" size={20} /></button>
             <a href="/staff" title="شاشة الكاشير" aria-label="شاشة الكاشير" style={{ minHeight: 52 }}><Icon name="scan" size={24} /><span>الكاشير</span></a>
+            <LangSwitch compact className="rail-lang" />
             <button className="icon-btn" title="تسجيل الخروج" aria-label="تسجيل الخروج" onClick={async () => { await logout(); nav('/login'); }}><Icon name="logout" size={20} /></button>
             <MerchantBadge letter={m.logo_letter} color={m.logo_color} size={46} radius="16px" />
           </div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { useSession } from '../../App.jsx';
-import { Field, Icon, Logo, MerchantBadge, Modal, Spinner, StampDots, useToast } from '../../ui.jsx';
+import { Field, Icon, LangSwitch, Logo, MerchantBadge, Modal, Spinner, StampDots, useToast } from '../../ui.jsx';
 import { n, omr, TIER_CHIP, TX_LABEL, ago, leftText } from '../../fmt.js';
 import { Strip } from '../../components/WalletPass.jsx';
 import Assistant from '../../components/Assistant.jsx';
@@ -32,7 +32,7 @@ function StaffLogin() {
   return (
     <div className="staff-login">
       <form className="staff-login-card" onSubmit={submit}>
-        <div className="row" style={{ gap: 10 }}><Logo size={40} /><div><b style={{ fontSize: 18 }}>شاشة الكاشير</b><div className="hint">طلّة</div></div></div>
+        <div className="row" style={{ gap: 10, justifyContent: 'space-between' }}><div className="row" style={{ gap: 10 }}><Logo size={40} /><div><b style={{ fontSize: 18 }}>شاشة الكاشير</b><div className="hint">طلّة</div></div></div><LangSwitch /></div>
         <Field label="اسم المستخدم" id="su" hint="يعطيك إياه صاحب المحل"><input id="su" className="input ltr" required autoCapitalize="none" autoCorrect="off" spellCheck="false" autoComplete="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} placeholder="salem.alwaha" /></Field>
         <Field label="كلمة المرور" id="sp"><PasswordInput id="sp" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
         {err && <p className="error-text" role="alert">{err}</p>}
@@ -119,13 +119,14 @@ function Counter() {
         <div className="row">
           {branches.length > 1 && <select className="select" style={{ height: 40, width: 130 }} aria-label="الفرع" value={branchId || ''} onChange={(e) => setBranchId(e.target.value)} disabled={me.user.kind === 'staff' && !!me.user.branch_id}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
           {me.user.kind === 'user' && <Link className="icon-btn" to="/app" aria-label="لوحة التحكم"><Icon name="home" size={20} /></Link>}
+          <LangSwitch compact className="icon-lang" />
           <button className="icon-btn" onClick={logout} aria-label="خروج"><Icon name="logout" size={20} /></button>
         </div>
       </header>
 
       {today && (
         <div className="shift-bar num" aria-label="ورديتي اليوم">
-          <span><b>{today.visits}</b> زيارة</span><span><b>{omr(today.sales)}</b></span><span><b>{today.rewards}</b> مكافأة</span><span><b>{today.joined}</b> عضو جديد</span>
+          <span><b>{today.visits}</b> زيارات</span><span><b>{omr(today.sales)}</b></span><span><b>{today.rewards}</b> مكافآت</span><span><b>{today.joined}</b> أعضاء جدد</span>
         </div>
       )}
       <section className="tile tile-mint" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

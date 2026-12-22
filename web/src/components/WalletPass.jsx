@@ -55,7 +55,7 @@ function ClassicPass({ merchant, style: styleProp, design, card, width = 340, qr
       <div style={{ ...shell, background: '#F7F7F5', color: '#10312F', minHeight: width * 1.25, padding: '18px 18px 22px' }}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}><b>{title}</b><span style={{ fontSize: 12, color: '#5B6F6D' }}>خلف البطاقة</span></div>
         {rows.length === 0 && <p style={{ fontSize: 13, color: '#5B6F6D' }}>اختر ما يظهر هنا من «حقول البطاقة».</p>}
-        {rows.map((f) => <div key={f.id} style={{ padding: '9px 0', borderTop: '1px solid #E4E8E7' }}><div style={{ fontSize: 11, color: '#5B6F6D' }}>{f.label}</div><div style={{ fontSize: 14, whiteSpace: 'pre-wrap', direction: ['website', 'instagram', 'phone', 'whatsapp', 'link'].includes(f.id) ? 'ltr' : undefined, textAlign: 'right', wordBreak: 'break-word' }}>{f.value}</div></div>)}
+        {rows.map((f) => <div key={f.id} style={{ padding: '9px 0', borderTop: '1px solid #E4E8E7' }}><div style={{ fontSize: 11, color: '#5B6F6D' }}>{f.label}</div><div style={{ fontSize: 14, whiteSpace: 'pre-wrap', direction: ['website', 'instagram', 'phone', 'whatsapp', 'link'].includes(f.id) ? 'ltr' : undefined, textAlign: 'start', wordBreak: 'break-word' }}>{f.value}</div></div>)}
       </div>
     );
   }

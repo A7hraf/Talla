@@ -8,6 +8,7 @@ import { useConsole } from './Layout.jsx';
 import { ErrorBox, Icon, Spinner, useLoad, useToast } from '../../ui.jsx';
 import WalletPass, { consoleCard } from '../../components/WalletPass.jsx';
 import { ago, n, omr, TX_LABEL } from '../../fmt.js';
+import { LOCALE } from '../../i18n.js';
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const hourAr = (h) => (h === 12 ? '12م' : h > 12 ? h - 12 + 'م' : h + 'ص');
@@ -29,7 +30,7 @@ export default function Home() {
     <>
       <div className="bento">
         <section className="tile span-7 home-hero">
-          <div className="row hint" style={{ gap: 8 }}><span aria-hidden="true" className="live-dot" />{merchant.name} · {new Date().toLocaleDateString('ar-OM', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+          <div className="row hint" style={{ gap: 8 }}><span aria-hidden="true" className="live-dot" />{merchant.name} · {new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
           <h1>صباح الخير يا {first}</h1>
           <div className="home-kpis">
             <Stat v={n(d.data.today.visits)} l="زيارة اليوم" icon="scan" />
@@ -152,7 +153,7 @@ function Bars({ series }) {
   const h = hover != null ? data[hover] : null;
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', marginTop: 10 }}>
-      <div className="hint num" style={{ minHeight: 20 }}>{h ? new Intl.DateTimeFormat('ar-OM-u-nu-latn', { day: 'numeric', month: 'short' }).format(new Date(h.day)) + ': ' + h.visits + ' زيارة' + (h.promo ? ' · يوم عرض' : '') : 'الأصفر: أيام فيها عرض'}</div>
+      <div className="hint num" style={{ minHeight: 20 }}>{h ? new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' }).format(new Date(h.day)) + ': ' + h.visits + ' زيارة' + (h.promo ? ' · يوم عرض' : '') : 'الأصفر: أيام فيها عرض'}</div>
       <div style={{ flex: 1, minHeight: 110, display: 'flex', alignItems: 'flex-end', gap: 3 }} onMouseLeave={() => setHover(null)}>
         {data.map((s, i) => (
           <button key={s.day} aria-label={s.day + ': ' + s.visits + ' زيارة'} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)}

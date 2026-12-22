@@ -52,8 +52,18 @@ async function count(scope, tin, tout, messages = 0) {
     ON CONFLICT (scope, month) DO UPDATE SET messages = ai_usage.messages + $3, tokens_in = ai_usage.tokens_in + $4, tokens_out = ai_usage.tokens_out + $5`, [scope, month(), messages, tin, tout]);
 }
 
+// The person sees Talla in English: the rules stay in Arabic (the model reads both), but it must answer in English
+// and call screens and buttons by their English names.
+const EN_RULE = `
+LANGUAGE: The person is using Talla in English. Always reply in clear, plain English, even though these instructions and some data are in Arabic. Name Talla's screens and buttons in English (Home, Customers, Card, Offers, Rewards, Reports, Team, Settings, Cashier screen, "Confirm"). Keep customer and shop names exactly as written. Money is in OMR with 3 decimals.`;
+
 function systemPrompt(ctx, tools) {
-  const today = new Date().toLocaleDateString('ar-OM', { timeZone: 'Asia/Muscat', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const p = basePrompt(ctx, tools);
+  return ctx.lang === 'en' ? p + EN_RULE : p;
+}
+
+function basePrompt(ctx, tools) {
+  const today = new Date().toLocaleDateString(ctx.lang === 'en' ? 'en-GB' : 'ar-OM', { timeZone: 'Asia/Muscat', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   if (ctx.kind === 'admin') {
     return `أنت مساعد مدير منصة «طلّة» لبطاقات الولاء في عُمان. تتحدث مع ${ctx.name}، مالك المنصة، وله الاطلاع على كل المحلات. اليوم ${today}.
 أجب بالعربية بإيجاز ووضوح. استخدم الأدوات للأرقام ولا تخترع رقماً. أي تغيير (إيقاف محل، تغيير باقة) يصبح إجراءً ينتظر تأكيد المدير بزر «تأكيد»؛ لا تقل إنه نُفّذ قبل التأكيد.`;

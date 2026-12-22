@@ -502,15 +502,22 @@ export function stripSvg(style, { stamps = 0, required = 10, rewards = 0 }, { im
 const fmtN = (v) => Math.round(Number(v) || 0).toLocaleString('en-US');
 const PLURAL = { 'زيارة': ['زيارة', 'زيارتان', 'زيارات'], 'نقطة': ['نقطة', 'نقطتان', 'نقاط'], 'بطاقة': ['بطاقة', 'بطاقتان', 'بطاقات'] };
 /** Arabic count + unit: 1 زيارة، 2 زيارتان، 3–10 زيارات، 11+ زيارة. */
+// English units, used when the web app runs in English (globalThis.__TALLA_LANG is set by web/src/i18n.js)
+const EN_UNIT = { /* no-i18n */ 'نقطة': ['point', 'points'], 'ختم': ['stamp', 'stamps'], 'زيارة': ['visit', 'visits'], 'بطاقة': ['card', 'cards'], 'مكافأة': ['reward', 'rewards'] };
 export function countUnit(v, unit) {
+  if (globalThis.__TALLA_LANG === 'en') {
+    if (unit === 'ر.ع' || unit === 'OMR') return 'OMR ' + (Number(v) || 0).toFixed(3);
+    const k = Math.round(Number(v) || 0), w = EN_UNIT[unit];
+    return w ? fmtN(k) + ' ' + w[k === 1 ? 0 : 1] : fmtN(k) + ' ' + unit;
+  }
   if (unit === 'ر.ع') return (Number(v) || 0).toFixed(3) + ' ر.ع';
   const n = Math.round(Number(v) || 0), f = PLURAL[unit];
   if (!f) return fmtN(n) + ' ' + unit;
   if (n === 2) return f[1];
   return fmtN(n) + ' ' + (n >= 3 && n <= 10 ? f[2] : f[0]);
 }
-const fmtOmr = (v) => (Number(v) || 0).toFixed(3) + ' ر.ع';
-const fmtDate = (d) => { try { return new Date(d).toLocaleDateString('ar-OM', { year: 'numeric', month: 'short' }); } catch { return ''; } };
+const fmtOmr = (v) => (globalThis.__TALLA_LANG === 'en' ? 'OMR ' + (Number(v) || 0).toFixed(3) : (Number(v) || 0).toFixed(3) + ' ر.ع');
+const fmtDate = (d) => { try { return new Date(d).toLocaleDateString(globalThis.__TALLA_LANG === 'en' ? 'en-GB' : 'ar-OM', { year: 'numeric', month: 'short' }); } catch { return ''; } };
 
 /** Label and value for one card field. `ctx` = { info, branches, link, custom }. Returns null when there's nothing to show. */
 export function fieldRow(id, card, ctx = {}) {

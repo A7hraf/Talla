@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { LANG, setLang } from './i18n.js';
 
 const ICONS = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -23,12 +24,13 @@ const ICONS = {
   alert: 'M12 9v4M12 17h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
   pin: 'M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   copy: 'M9 9h10v10H9zM5 15V5h10', chevron: 'M15 6l-6 6 6 6', camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
-  edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4'
+  edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.6 9h16.8M3.6 15h16.8M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z'
 };
 
 export function Icon({ name, size = 22, stroke = 1.9, ...rest }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-icon={name} {...rest}>
       <path d={ICONS[name] || ''} />
     </svg>
   );
@@ -151,4 +153,16 @@ export function StampDots({ filled, total }) {
 
 export function MerchantBadge({ letter, color, size = 40, radius = '50%' }) {
   return <span aria-hidden="true" className="display" style={{ width: size, height: size, borderRadius: radius, background: color || '#FF6B5B', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: size * 0.52, flexShrink: 0 }}>{letter}</span>;
+}
+
+/** Switches the whole app between Arabic and English. Each label is written in its own language, so it is never translated. */
+export function LangSwitch({ dark = false, compact = false, className = '' }) {
+  const other = LANG === 'en' ? 'ar' : 'en';
+  const label = other === 'en' ? 'English' : /* no-i18n */ 'العربية';
+  return (
+    <button type="button" className={'lang-switch' + (dark ? ' dark' : '') + (className ? ' ' + className : '')} onClick={() => setLang(other)}
+      lang={other} dir={other === 'en' ? 'ltr' : 'rtl'} aria-label={other === 'en' ? 'Switch to English' : /* no-i18n */ 'التبديل إلى العربية'}>
+      {compact ? <b className="lang-code">{other === 'en' ? 'EN' : /* no-i18n */ 'ع'}</b> : <><Icon name="globe" size={16} /><span>{label}</span></>}
+    </button>
+  );
 }

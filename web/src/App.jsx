@@ -21,6 +21,7 @@ import Cashier from './pages/staff/Cashier.jsx';
 import Join from './pages/public/Join.jsx';
 import CardPage from './pages/public/CardPage.jsx';
 import Admin, { AdminLogin, AdminSetup } from './pages/admin/Admin.jsx';
+import { LANG, chosenLang, setLang } from './i18n.js';
 
 const SessionCtx = createContext(null);
 export const useSession = () => useContext(SessionCtx);
@@ -28,7 +29,12 @@ export const useSession = () => useContext(SessionCtx);
 export default function App() {
   const [me, setMe] = useState(undefined);
   const refresh = useCallback(async () => {
-    try { setMe(await api.get('/api/auth/me')); } catch { setMe({ user: null }); }
+    try {
+      const r = await api.get('/api/auth/me');
+      // a shop that works in English opens in English until its people pick a language themselves
+      if (r?.merchant?.lang && r.merchant.lang !== LANG && !chosenLang()) return setLang(r.merchant.lang);
+      setMe(r);
+    } catch { setMe({ user: null }); }
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
   const logout = async () => { await api.post('/api/auth/logout'); await refresh(); };

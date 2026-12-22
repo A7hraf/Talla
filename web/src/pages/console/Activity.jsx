@@ -71,7 +71,7 @@ export default function Activity() {
                 <td><b style={{ fontWeight: 600 }}>{t.customer}</b><div className="hint ltr">{t.code}</div></td>
                 <td className="hint">{[t.branch, t.staff].filter(Boolean).join(' · ') || '—'}</td>
                 <td className="num">{t.amount_omr ? omr(t.amount_omr) : t.discount_omr ? '−' + omr(t.discount_omr) : ''}</td>
-                <td className="num" style={{ direction: 'ltr', textAlign: 'right' }}>{[t.points_delta ? (t.points_delta > 0 ? '+' : '') + t.points_delta + ' pts' : '', t.stamps_delta ? (t.stamps_delta > 0 ? '+' : '') + t.stamps_delta + ' ★' : '', t.rewards_delta ? (t.rewards_delta > 0 ? '+' : '') + t.rewards_delta + ' 🎁' : ''].filter(Boolean).join('  ')}</td>
+                <td className="num ltr">{[t.points_delta ? (t.points_delta > 0 ? '+' : '') + t.points_delta + ' pts' : '', t.stamps_delta ? (t.stamps_delta > 0 ? '+' : '') + t.stamps_delta + ' ★' : '', t.rewards_delta ? (t.rewards_delta > 0 ? '+' : '') + t.rewards_delta + ' 🎁' : ''].filter(Boolean).join('  ')}</td>
                 {isOwner && <td>{t.can_undo && <button className="icon-btn sm" title="تراجع عن هذه العملية" aria-label="تراجع" onClick={() => undo(t)}><Icon name="undo" size={16} /></button>}</td>}
               </tr>))}
             </tbody>
